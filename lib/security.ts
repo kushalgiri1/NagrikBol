@@ -1,0 +1,231 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import type { DemoRole } from "./types";
+
+const DATA_DIR = process.env.NAGRIKBOL_DATA_DIR || path.join(process.cwd(), ".data");
+const SECRET_FILE = path.join(DATA_DIR, ".session-secret");
+
+export const SESSION_COOKIE = "nb_session";
+export const CITIZEN_COOKIE = "nb_citizen";
+export const SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
+
+export type AuthRole =
+  | DemoRole
+  | "officer"
+  | "supervisor"
+  | "org_admin"
+  | "system_admin"
+  | "admin";
+
+export interface SessionPayload {
+  userId: string;
+  email?: string;
+  role: AuthRole;
+  orgId: string | null;
+  organisation: string;
+  designation?: string | null;
+  assignedWard?: string | null;
+  name: string;
+  exp: number;
+  nonce: string;
+}
+
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `scrypt:${salt}:${derived}`;
+}
+
+export function verifyPassword(password: string, storedHash: string): boolean {
+  const parts = storedHash.split(":");
+  if (parts.length !== 3 || parts[0] !== "scrypt") return false;
+  const [, salt, expectedHex] = parts;
+  if (!salt || !expectedHex) return false;
+  const derived = crypto.scryptSync(password, salt, 64);
+  const expected = Buffer.from(expectedHex, "hex");
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+}
+
+function getSecret(): string {
+  if (process.env.NAGRIKBOL_SESSION_SECRET && process.env.NAGRIKBOL_SESSION_SECRET.length >= 16) {
+    return process.env.NAGRIKBOL_SESSION_SECRET;
+  }
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    if (fs.existsSync(SECRET_FILE)) {
+      const existing = fs.readFileSync(SECRET_FILE, "utf8").trim();
+      if (existing.length >= 32) return existing;
+    }
+    const generated = crypto.randomBytes(32).toString("hex");
+    fs.writeFileSync(SECRET_FILE, generated, { mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.createHash("sha256").update(process.cwd()).digest("hex");
+  }
+}
+
+function hmacSign(data: string): string {
+  return crypto.createHmac("sha256", getSecret()).update(data).digest("base64url");
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+/** Signs a citizen device token so it cannot be spoofed by setting a raw UUID. */
+export function signCitizenId(citizenId: string): string {
+  const sig = hmacSign(`citizen:${citizenId}`);
+  return `${citizenId}.${sig}`;
+}
+
+export function verifyCitizenToken(token: string | undefined): string | null {
+  if (!token) return null;
+  const idx = token.lastIndexOf(".");
+  if (idx <= 0) return null;
+  const citizenId = token.slice(0, idx);
+  const sig = token.slice(idx + 1);
+  if (!citizenId || citizenId.length > 80) return null;
+  const expected = hmacSign(`citizen:${citizenId}`);
+  return timingSafeEqualStr(sig, expected) ? citizenId : null;
+}
+
+export function createSessionToken(payload: Omit<SessionPayload, "exp" | "nonce">): string {
+  const full: SessionPayload = {
+    ...payload,
+    exp: Date.now() + SESSION_TTL_MS,
+    nonce: crypto.randomBytes(8).toString("hex"),
+  };
+  const encoded = Buffer.from(JSON.stringify(full), "utf8").toString("base64url");
+  const sig = hmacSign(`session:${encoded}`);
+  return `${encoded}.${sig}`;
+}
+
+export function verifySessionToken(token: string | undefined): SessionPayload | null {
+  if (!token) return null;
+  const idx = token.lastIndexOf(".");
+  if (idx <= 0) return null;
+  const encoded = token.slice(0, idx);
+  const sig = token.slice(idx + 1);
+  const expected = hmacSign(`session:${encoded}`);
+  if (!timingSafeEqualStr(sig, expected)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as SessionPayload;
+    if (!parsed.exp || Date.now() > parsed.exp) return null;
+    if (!parsed.userId || !parsed.role || !parsed.organisation) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function isAuthorityRole(role: AuthRole | undefined): boolean {
+  return (
+    role === "municipal" ||
+    role === "ngo" ||
+    role === "officer" ||
+    role === "supervisor" ||
+    role === "org_admin" ||
+    role === "system_admin" ||
+    role === "admin"
+  );
+}
+
+export function isAdminRole(role: AuthRole | undefined): boolean {
+  return role === "org_admin" || role === "system_admin" || role === "admin";
+}
+
+export function canAccessOrganisation(
+  session: SessionPayload,
+  complaintAssignedOrg: string | null,
+  complaintOrgId?: string | null,
+): boolean {
+  if (
+    session.role === "admin" ||
+    session.role === "system_admin" ||
+    session.role === "supervisor"
+  ) {
+    return true;
+  }
+  if (complaintOrgId && session.orgId) {
+    return complaintOrgId === session.orgId;
+  }
+  if (!complaintAssignedOrg && !complaintOrgId) return true; // Unassigned queue
+  return complaintAssignedOrg === session.organisation;
+}
+
+export function verifySameOrigin(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  if (!origin) return true; // Non-browser / same-origin curl
+  const host = request.headers.get("host");
+  if (!host) return false;
+  try {
+    const originHost = new URL(origin).host;
+    return originHost === host;
+  } catch {
+    return false;
+  }
+}
+
+export interface ValidatedImage {
+  valid: boolean;
+  mime?: "image/jpeg" | "image/png" | "image/webp";
+  byteLength?: number;
+  error?: string;
+}
+
+/**
+ * Validates a data URL by checking an allowlist of raster MIME types (blocking SVG/HTML)
+ * and verifying actual decoded binary magic bytes.
+ */
+export function validateImageDataUrl(dataUrl: unknown, maxBytes = 1_500_000): ValidatedImage {
+  if (typeof dataUrl !== "string") {
+    return { valid: false, error: "Image must be a string." };
+  }
+  const match = dataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/i);
+  if (!match) {
+    return {
+      valid: false,
+      error: "Only valid base64-encoded JPEG, PNG, or WebP images are permitted.",
+    };
+  }
+  const declared = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : (match[1].toLowerCase() as "image/jpeg" | "image/png" | "image/webp");
+  const b64 = match[2];
+  if (b64.length % 4 !== 0) {
+    return { valid: false, error: "Malformed base64 image payload." };
+  }
+  const buf = Buffer.from(b64, "base64");
+  if (buf.length < 12 || buf.length > maxBytes) {
+    return { valid: false, error: "Image size is out of allowed bounds." };
+  }
+
+  const isJpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  const isPng =
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a;
+  const isWebp =
+    buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+    buf.subarray(8, 12).toString("ascii") === "WEBP";
+
+  if (declared === "image/jpeg" && !isJpeg) {
+    return { valid: false, error: "File content does not match JPEG magic bytes." };
+  }
+  if (declared === "image/png" && !isPng) {
+    return { valid: false, error: "File content does not match PNG magic bytes." };
+  }
+  if (declared === "image/webp" && !isWebp) {
+    return { valid: false, error: "File content does not match WebP magic bytes." };
+  }
+
+  return { valid: true, mime: declared, byteLength: buf.length };
+}

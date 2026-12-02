@@ -1,0 +1,10 @@
+.next
+node_modules
+.data
+*.log
+.env
+.env.local
+.DS_Store
+desktop.ini
+artifacts
+.git
