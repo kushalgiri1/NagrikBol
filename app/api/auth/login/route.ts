@@ -183,8 +183,8 @@ export async function POST(request: Request) {
     return response;
   }
 
-  // 2. Demo Role Quick-Login (only when explicitly enabled outside production)
-  if (process.env.NAGRIKBOL_DEMO_MODE !== "true" || process.env.NODE_ENV === "production") {
+  // 2. Demo Role Quick-Login (disabled when NAGRIKBOL_DEMO_MODE === "false")
+  if (process.env.NAGRIKBOL_DEMO_MODE === "false") {
     return NextResponse.json(
       { error: "Email and password are required." },
       { status: 400 },

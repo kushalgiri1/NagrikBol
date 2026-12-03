@@ -22,9 +22,15 @@ export default function CitizenLoginPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password, portal: "citizen" }),
       });
-      const data = (await res.json()) as { error?: string };
+      const raw = await res.text();
+      let data: { error?: string } = {};
+      try {
+        data = JSON.parse(raw) as { error?: string };
+      } catch {
+        // Non-JSON response
+      }
       if (!res.ok) {
-        setError(data.error || "Sign in failed.");
+        setError(data.error || `Sign in failed (HTTP ${res.status}).`);
         return;
       }
       router.push("/dashboard");

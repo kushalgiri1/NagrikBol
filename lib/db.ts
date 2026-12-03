@@ -518,8 +518,8 @@ function seedAuth(db: SqliteDb) {
     ).run(id, name, type, now);
   }
 
-  // Only seed demo authority accounts when explicitly opted in outside production
-  if (process.env.NAGRIKBOL_DEMO_MODE !== "true" || process.env.NODE_ENV === "production") return;
+  // Only seed demo authority accounts when NAGRIKBOL_DEMO_MODE !== 'false'
+  if (process.env.NAGRIKBOL_DEMO_MODE === "false") return;
   const authCount = db
     .prepare("SELECT COUNT(*) as c FROM users WHERE role != 'citizen'")
     .get() as { c: number };
