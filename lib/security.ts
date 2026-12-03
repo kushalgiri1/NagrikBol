@@ -5,7 +5,20 @@ import os from "node:os";
 import path from "node:path";
 import type { DemoRole } from "./types";
 
-const DATA_DIR = process.env.NAGRIKBOL_DATA_DIR || path.join(process.cwd(), ".data");
+function resolveWritableDataDir(): string {
+  const preferred = process.env.NAGRIKBOL_DATA_DIR || path.join(process.cwd(), ".data");
+  try {
+    fs.mkdirSync(preferred, { recursive: true });
+    fs.accessSync(preferred, fs.constants.W_OK);
+    return preferred;
+  } catch {
+    const fallback = path.join(os.tmpdir(), "nagrikbol-data");
+    fs.mkdirSync(fallback, { recursive: true });
+    return fallback;
+  }
+}
+
+export const DATA_DIR = resolveWritableDataDir();
 const SECRET_FILE = path.join(DATA_DIR, ".session-secret");
 export const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
 

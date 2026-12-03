@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { hashPassword } from "./security";
+import { DATA_DIR, hashPassword } from "./security";
 import { CATEGORY_SLA } from "./sla";
 import type {
   Complaint,
@@ -12,7 +12,6 @@ import type {
   VerificationStatus,
 } from "./types";
 
-const DATA_DIR = process.env.NAGRIKBOL_DATA_DIR || path.join(process.cwd(), ".data");
 const DB_PATH = path.join(DATA_DIR, "nagrikbol.db");
 
 type SqliteStmt = {
