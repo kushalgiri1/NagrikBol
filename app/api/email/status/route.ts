@@ -1,10 +1,19 @@
+import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
+import { isSessionActive } from "@/lib/db";
 import { getEmailDiagnostics, getRecentEmailDeliveries } from "@/lib/email";
+import { isAuthorityRole, SESSION_COOKIE, verifySessionToken } from "@/lib/security";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
+  const store = await cookies();
+  const session = verifySessionToken(store.get(SESSION_COOKIE)?.value);
+  if (!session || !isSessionActive(session.nonce) || !isAuthorityRole(session.role)) {
+    return NextResponse.json({ error: "Authority authentication required." }, { status: 401 });
+  }
+
   const complaintId = request.nextUrl.searchParams.get("complaintId") || undefined;
   return NextResponse.json(
     {

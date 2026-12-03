@@ -518,14 +518,15 @@ function seedAuth(db: SqliteDb) {
     ).run(id, name, type, now);
   }
 
-  // Only seed demo authority accounts when NAGRIKBOL_DEMO_MODE !== 'false'
-  if (process.env.NAGRIKBOL_DEMO_MODE === "false") return;
+  // Only seed demo authority accounts when explicitly opted in outside production
+  if (process.env.NAGRIKBOL_DEMO_MODE !== "true" || process.env.NODE_ENV === "production") return;
   const authCount = db
     .prepare("SELECT COUNT(*) as c FROM users WHERE role != 'citizen'")
     .get() as { c: number };
   if (authCount.c > 0) return;
 
-  const demoPassword = process.env.NAGRIKBOL_DEMO_PASSWORD || "NagrikDemo#2026";
+  const demoPassword =
+    process.env.NAGRIKBOL_DEMO_PASSWORD?.trim() || crypto.randomBytes(18).toString("base64url");
   const pwHash = hashPassword(demoPassword);
 
   const demoUsers = [
@@ -1241,13 +1242,6 @@ export function listResearchEvaluations(limit = 20) {
     created_by: string;
     created_at: string;
   }>;
-}
-
-export function backupDatabaseTo(targetPath: string) {
-  const db = getDb();
-  db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
-  const safePath = targetPath.replace(/'/g, "''");
-  db.exec(`VACUUM INTO '${safePath}';`);
 }
 
 export interface EmailDeliveryRow {

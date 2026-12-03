@@ -5,7 +5,7 @@ import { sendComplaintLifecycleEmail } from "@/lib/email";
 import { verifyComplaintEvidence } from "@/lib/evidence";
 import {
   CITIZEN_COOKIE,
-  validateImageDataUrl,
+  saveUploadedImage,
   verifyCitizenToken,
   verifySameOrigin,
 } from "@/lib/security";
@@ -71,14 +71,14 @@ export async function POST(
   const note = typeof payload.note === "string" ? payload.note.trim().slice(0, 800) : "";
   let photo: string | null = null;
   if (payload.photo !== undefined && payload.photo !== null) {
-    const check = validateImageDataUrl(payload.photo, 2_000_000);
-    if (!check.valid) {
+    const saved = saveUploadedImage(payload.photo, 2_000_000);
+    if (!saved.ok) {
       return NextResponse.json(
-        { error: check.error || "Invalid verification image." },
+        { error: saved.error || "Invalid verification image." },
         { status: 400 },
       );
     }
-    photo = payload.photo as string;
+    photo = saved.url;
   }
 
   if (decision !== "verified" && note.length < 4) {

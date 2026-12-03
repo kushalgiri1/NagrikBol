@@ -1,6 +1,9 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import type { Complaint } from "./types";
 import { haversineMeters } from "./duplicates";
+import { UPLOADS_DIR } from "./security";
 
 export type EvidenceOutcome =
   | "Evidence appears consistent"
@@ -32,6 +35,18 @@ export interface EvidenceVerificationResult {
 }
 
 function decodeBase64DataUrl(dataUrl: string): { mime: string; buf: Buffer } | null {
+  if (dataUrl.startsWith("/api/uploads/")) {
+    const filename = path.basename(dataUrl);
+    if (!/^[a-f0-9-]{36}\.(jpg|png|webp)$/i.test(filename)) return null;
+    try {
+      const buf = fs.readFileSync(path.join(UPLOADS_DIR, filename));
+      const ext = path.extname(filename).toLowerCase();
+      const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
+      return { mime, buf };
+    } catch {
+      return null;
+    }
+  }
   const m = dataUrl.match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i);
   if (!m) return null;
   return { mime: m[1].toLowerCase(), buf: Buffer.from(m[2], "base64") };

@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import {
   getComplaint,
+  isSessionActive,
   linkDuplicateComplaint,
   listComplaints,
   listDuplicateLinks,
@@ -10,6 +11,7 @@ import {
 } from "@/lib/db";
 import { findDuplicateCandidates } from "@/lib/duplicates";
 import {
+  canAccessOrganisation,
   isAuthorityRole,
   SESSION_COOKIE,
   verifySameOrigin,
@@ -22,7 +24,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
   const store = await cookies();
   const session = verifySessionToken(store.get(SESSION_COOKIE)?.value);
-  if (!session || !isAuthorityRole(session.role)) {
+  if (!session || !isSessionActive(session.nonce) || !isAuthorityRole(session.role)) {
     return NextResponse.json({ error: "Authority authentication required." }, { status: 401 });
   }
 
@@ -34,7 +36,16 @@ export async function GET(request: NextRequest) {
   if (!target) {
     return NextResponse.json({ error: "Complaint not found." }, { status: 404 });
   }
-  const candidates = findDuplicateCandidates(target, listComplaints());
+  if (!canAccessOrganisation(session, target.assigned_org, target.assigned_org_id)) {
+    return NextResponse.json(
+      { error: "Forbidden: complaint is assigned to another organisation." },
+      { status: 403 },
+    );
+  }
+  const pool = listComplaints().filter((c) =>
+    canAccessOrganisation(session, c.assigned_org, c.assigned_org_id),
+  );
+  const candidates = findDuplicateCandidates(target, pool);
   const links = listDuplicateLinks(id);
   return NextResponse.json({ candidates, links });
 }
@@ -45,7 +56,7 @@ export async function POST(request: NextRequest) {
   }
   const store = await cookies();
   const session = verifySessionToken(store.get(SESSION_COOKIE)?.value);
-  if (!session || !isAuthorityRole(session.role)) {
+  if (!session || !isSessionActive(session.nonce) || !isAuthorityRole(session.role)) {
     return NextResponse.json({ error: "Authority authentication required." }, { status: 401 });
   }
 
@@ -71,6 +82,20 @@ export async function POST(request: NextRequest) {
     if (payload.parentId === payload.childId) {
       return NextResponse.json({ error: "Cannot merge a complaint into itself." }, { status: 400 });
     }
+    const parent = getComplaint(payload.parentId);
+    const child = getComplaint(payload.childId);
+    if (!parent || !child) {
+      return NextResponse.json({ error: "Complaint not found." }, { status: 404 });
+    }
+    if (
+      !canAccessOrganisation(session, parent.assigned_org, parent.assigned_org_id) ||
+      !canAccessOrganisation(session, child.assigned_org, child.assigned_org_id)
+    ) {
+      return NextResponse.json(
+        { error: "Forbidden: complaint is assigned to another organisation." },
+        { status: 403 },
+      );
+    }
     linkDuplicateComplaint({
       parentId: payload.parentId,
       childId: payload.childId,
@@ -91,6 +116,16 @@ export async function POST(request: NextRequest) {
   if (payload.action === "separate") {
     if (typeof payload.childId !== "string") {
       return NextResponse.json({ error: "childId required." }, { status: 400 });
+    }
+    const child = getComplaint(payload.childId);
+    if (!child) {
+      return NextResponse.json({ error: "Complaint not found." }, { status: 404 });
+    }
+    if (!canAccessOrganisation(session, child.assigned_org, child.assigned_org_id)) {
+      return NextResponse.json(
+        { error: "Forbidden: complaint is assigned to another organisation." },
+        { status: 403 },
+      );
     }
     separateDuplicateComplaint(payload.childId, session.name);
     recordAuditLog({

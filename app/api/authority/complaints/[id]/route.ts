@@ -11,8 +11,8 @@ import { sendComplaintLifecycleEmail } from "@/lib/email";
 import {
   canAccessOrganisation,
   isAuthorityRole,
+  saveUploadedImage,
   SESSION_COOKIE,
-  validateImageDataUrl,
   verifySameOrigin,
   verifySessionToken,
 } from "@/lib/security";
@@ -111,22 +111,23 @@ export async function PATCH(
   let authorityPhotos: string[] | undefined;
   if (Array.isArray(payload.authority_photos)) {
     authorityPhotos = [];
+    let totalBytes = 0;
     for (const item of payload.authority_photos.slice(0, 3)) {
-      const check = validateImageDataUrl(item);
-      if (!check.valid) {
+      const saved = saveUploadedImage(item);
+      if (!saved.ok) {
         return NextResponse.json(
-          { error: check.error || "Invalid completion photo." },
+          { error: saved.error || "Invalid completion photo." },
           { status: 400 },
         );
       }
-      authorityPhotos.push(item as string);
-    }
-    const totalBytes = authorityPhotos.reduce((sum, p) => sum + p.length, 0);
-    if (totalBytes > MAX_AUTHORITY_PHOTO_BYTES) {
-      return NextResponse.json(
-        { error: "Completion photos are too large." },
-        { status: 413 },
-      );
+      totalBytes += saved.byteLength;
+      if (totalBytes > MAX_AUTHORITY_PHOTO_BYTES) {
+        return NextResponse.json(
+          { error: "Completion photos are too large." },
+          { status: 413 },
+        );
+      }
+      authorityPhotos.push(saved.url);
     }
   }
 

@@ -1,9 +1,15 @@
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { analyzeAccountability } from "@/lib/accountability";
-import { appendComplaintHistory, getComplaint, recordAuditLog } from "@/lib/db";
+import {
+  appendComplaintHistory,
+  getComplaint,
+  isSessionActive,
+  recordAuditLog,
+} from "@/lib/db";
 import { verifyComplaintEvidence } from "@/lib/evidence";
 import {
+  canAccessOrganisation,
   CITIZEN_COOKIE,
   isAuthorityRole,
   SESSION_COOKIE,
@@ -29,10 +35,20 @@ export async function GET(request: NextRequest) {
   const session = verifySessionToken(store.get(SESSION_COOKIE)?.value);
   const citizenId = verifyCitizenToken(store.get(CITIZEN_COOKIE)?.value);
   const isOwner = Boolean(citizenId && complaint.citizen_id === citizenId);
-  const isAuth = Boolean(session && isAuthorityRole(session.role));
+  const isAuth = Boolean(session && isSessionActive(session.nonce) && isAuthorityRole(session.role));
 
   if (!isOwner && !isAuth) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
+  if (
+    !isOwner &&
+    session &&
+    !canAccessOrganisation(session, complaint.assigned_org, complaint.assigned_org_id)
+  ) {
+    return NextResponse.json(
+      { error: "Forbidden: complaint is assigned to another organisation." },
+      { status: 403 },
+    );
   }
 
   return NextResponse.json({
@@ -48,7 +64,7 @@ export async function POST(request: NextRequest) {
 
   const store = await cookies();
   const session = verifySessionToken(store.get(SESSION_COOKIE)?.value);
-  if (!session || !isAuthorityRole(session.role)) {
+  if (!session || !isSessionActive(session.nonce) || !isAuthorityRole(session.role)) {
     return NextResponse.json(
       { error: "Authority authentication required to approve public posts." },
       { status: 403 },
@@ -80,6 +96,17 @@ export async function POST(request: NextRequest) {
 
   if (!complaintId || postText.length < 10) {
     return NextResponse.json({ error: "Valid complaint ID and post text are required." }, { status: 400 });
+  }
+
+  const target = getComplaint(complaintId);
+  if (!target) {
+    return NextResponse.json({ error: "Complaint not found." }, { status: 404 });
+  }
+  if (!canAccessOrganisation(session, target.assigned_org, target.assigned_org_id)) {
+    return NextResponse.json(
+      { error: "Forbidden: complaint is assigned to another organisation." },
+      { status: 403 },
+    );
   }
 
   const updated = appendComplaintHistory(complaintId, {

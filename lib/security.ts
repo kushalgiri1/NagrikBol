@@ -1,3 +1,4 @@
+import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -5,6 +6,7 @@ import type { DemoRole } from "./types";
 
 const DATA_DIR = process.env.NAGRIKBOL_DATA_DIR || path.join(process.cwd(), ".data");
 const SECRET_FILE = path.join(DATA_DIR, ".session-secret");
+export const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
 
 export const SESSION_COOKIE = "nb_session";
 export const CITIZEN_COOKIE = "nb_citizen";
@@ -32,12 +34,13 @@ export interface SessionPayload {
 }
 
 export function hashPassword(password: string): string {
-  const salt = crypto.randomBytes(16).toString("hex");
-  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
-  return `scrypt:${salt}:${derived}`;
+  return bcrypt.hashSync(password, 12);
 }
 
 export function verifyPassword(password: string, storedHash: string): boolean {
+  if (storedHash.startsWith("$2a$") || storedHash.startsWith("$2b$") || storedHash.startsWith("$2y$")) {
+    return bcrypt.compareSync(password, storedHash);
+  }
   const parts = storedHash.split(":");
   if (parts.length !== 3 || parts[0] !== "scrypt") return false;
   const [, salt, expectedHex] = parts;
@@ -47,6 +50,8 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   if (derived.length !== expected.length) return false;
   return crypto.timingSafeEqual(derived, expected);
 }
+
+let ephemeralDevSecret: string | null = null;
 
 function getSecret(): string {
   if (process.env.NAGRIKBOL_SESSION_SECRET && process.env.NAGRIKBOL_SESSION_SECRET.length >= 16) {
@@ -62,7 +67,15 @@ function getSecret(): string {
     fs.writeFileSync(SECRET_FILE, generated, { mode: 0o600 });
     return generated;
   } catch {
-    return crypto.createHash("sha256").update(process.cwd()).digest("hex");
+    if (process.env.NODE_ENV === "production") {
+      throw new Error(
+        "NAGRIKBOL_SESSION_SECRET must be set (>= 16 chars) or .data/.session-secret must be writable in production.",
+      );
+    }
+    if (!ephemeralDevSecret) {
+      ephemeralDevSecret = crypto.randomBytes(32).toString("hex");
+    }
+    return ephemeralDevSecret;
   }
 }
 
@@ -228,4 +241,31 @@ export function validateImageDataUrl(dataUrl: unknown, maxBytes = 1_500_000): Va
   }
 
   return { valid: true, mime: declared, byteLength: buf.length };
+}
+
+const EXT_BY_MIME: Record<"image/jpeg" | "image/png" | "image/webp", string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+
+/**
+ * Validates an uploaded image data URL, decodes it, and stores it outside the web root
+ * under UPLOADS_DIR using a random UUID filename.
+ */
+export function saveUploadedImage(
+  dataUrl: unknown,
+  maxBytes = 1_500_000,
+): { ok: true; url: string; byteLength: number } | { ok: false; error: string } {
+  const check = validateImageDataUrl(dataUrl, maxBytes);
+  if (!check.valid || !check.mime || !check.byteLength) {
+    return { ok: false, error: check.error || "Invalid image upload." };
+  }
+  const b64 = (dataUrl as string).slice((dataUrl as string).indexOf(",") + 1);
+  const buf = Buffer.from(b64, "base64");
+  const ext = EXT_BY_MIME[check.mime];
+  const filename = `${crypto.randomUUID()}.${ext}`;
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  fs.writeFileSync(path.join(UPLOADS_DIR, filename), buf, { mode: 0o600 });
+  return { ok: true, url: `/api/uploads/${filename}`, byteLength: check.byteLength };
 }

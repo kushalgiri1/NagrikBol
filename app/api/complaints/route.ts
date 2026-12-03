@@ -10,8 +10,8 @@ import { findDuplicateCandidates } from "@/lib/duplicates";
 import { sendComplaintLifecycleEmail } from "@/lib/email";
 import {
   CITIZEN_COOKIE,
+  saveUploadedImage,
   signCitizenId,
-  validateImageDataUrl,
   verifyCitizenToken,
   verifySameOrigin,
 } from "@/lib/security";
@@ -88,20 +88,20 @@ export async function POST(request: NextRequest) {
 
   const rawPhotos = Array.isArray(payload.photos) ? payload.photos.slice(0, 3) : [];
   const photos: string[] = [];
+  let totalPhotoBytes = 0;
   for (const item of rawPhotos) {
-    const check = validateImageDataUrl(item);
-    if (!check.valid) {
+    const saved = saveUploadedImage(item);
+    if (!saved.ok) {
       return NextResponse.json(
-        { error: check.error || "Invalid image upload." },
+        { error: saved.error || "Invalid image upload." },
         { status: 400 },
       );
     }
-    photos.push(item as string);
-  }
-
-  const totalPhotoBytes = photos.reduce((sum, photo) => sum + photo.length, 0);
-  if (totalPhotoBytes > MAX_TOTAL_PHOTO_BYTES) {
-    return NextResponse.json({ error: "Photographs are too large." }, { status: 413 });
+    totalPhotoBytes += saved.byteLength;
+    if (totalPhotoBytes > MAX_TOTAL_PHOTO_BYTES) {
+      return NextResponse.json({ error: "Photographs are too large." }, { status: 413 });
+    }
+    photos.push(saved.url);
   }
 
   if (!language || !category || !urgency) {

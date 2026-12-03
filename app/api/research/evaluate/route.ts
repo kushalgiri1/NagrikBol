@@ -1,11 +1,11 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { analyzeAccountability } from "@/lib/accountability";
-import { listResearchEvaluations, saveResearchEvaluation } from "@/lib/db";
+import { isSessionActive, listResearchEvaluations, saveResearchEvaluation } from "@/lib/db";
 import { scoreDuplicatePair } from "@/lib/duplicates";
 import { verifyComplaintEvidence } from "@/lib/evidence";
 import { readComplaint } from "@/lib/extract";
-import { isAuthorityRole, SESSION_COOKIE, verifySessionToken } from "@/lib/security";
+import { isAuthorityRole, SESSION_COOKIE, verifySameOrigin, verifySessionToken } from "@/lib/security";
 import type { Category, Complaint, Language } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -293,6 +293,15 @@ function computeEvidenceEval() {
 }
 
 export async function GET() {
+  if (process.env.NODE_ENV === "production" && process.env.NAGRIKBOL_DEMO_MODE !== "true") {
+    return NextResponse.json({ error: "Not available in production." }, { status: 404 });
+  }
+  const store = await cookies();
+  const session = verifySessionToken(store.get(SESSION_COOKIE)?.value);
+  if (!session || !isSessionActive(session.nonce) || !isAuthorityRole(session.role)) {
+    return NextResponse.json({ error: "Authorised researcher/authority role required." }, { status: 401 });
+  }
+
   const classification = computeClassificationEval();
   const duplicateDetection = computeDuplicateEval();
   const evidenceVerification = computeEvidenceEval();
@@ -304,10 +313,16 @@ export async function GET() {
   });
 }
 
-export async function POST() {
+export async function POST(request: Request) {
+  if (process.env.NODE_ENV === "production" && process.env.NAGRIKBOL_DEMO_MODE !== "true") {
+    return NextResponse.json({ error: "Not available in production." }, { status: 404 });
+  }
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json({ error: "Cross-origin request blocked." }, { status: 403 });
+  }
   const store = await cookies();
   const session = verifySessionToken(store.get(SESSION_COOKIE)?.value);
-  if (!session || !isAuthorityRole(session.role)) {
+  if (!session || !isSessionActive(session.nonce) || !isAuthorityRole(session.role)) {
     return NextResponse.json({ error: "Authorised researcher/authority role required." }, { status: 401 });
   }
 

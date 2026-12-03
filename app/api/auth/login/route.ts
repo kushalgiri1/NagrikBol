@@ -97,6 +97,14 @@ export async function POST(request: Request) {
   // 1. Standard Email + Password Login
   if (typeof payload.email === "string" && typeof payload.password === "string") {
     const email = payload.email.trim().toLowerCase();
+    const acctRl = checkRateLimit(`login-acct:${email}`, 5, 900_000);
+    if (!acctRl.allowed) {
+      return NextResponse.json(
+        { error: "Account temporarily locked due to too many failed attempts. Try again in 15 minutes." },
+        { status: 429 },
+      );
+    }
+
     const user = getUserByEmail(email);
 
     if (!user || !verifyPassword(payload.password, user.password_hash)) {
@@ -175,8 +183,8 @@ export async function POST(request: Request) {
     return response;
   }
 
-  // 2. Demo Role Quick-Login (only when NAGRIKBOL_DEMO_MODE !== "false")
-  if (process.env.NAGRIKBOL_DEMO_MODE === "false") {
+  // 2. Demo Role Quick-Login (only when explicitly enabled outside production)
+  if (process.env.NAGRIKBOL_DEMO_MODE !== "true" || process.env.NODE_ENV === "production") {
     return NextResponse.json(
       { error: "Email and password are required." },
       { status: 400 },

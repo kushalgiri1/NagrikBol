@@ -63,8 +63,29 @@ export async function PATCH(request: Request) {
     mobile?: unknown;
     preferredLanguage?: unknown;
   };
-  const fullName = typeof payload.fullName === "string" ? payload.fullName.trim() : undefined;
-  const mobile = typeof payload.mobile === "string" ? payload.mobile.trim() : undefined;
+  let fullName: string | undefined;
+  if (payload.fullName !== undefined) {
+    if (typeof payload.fullName !== "string") {
+      return NextResponse.json({ error: "Full name must be a string." }, { status: 400 });
+    }
+    const trimmed = payload.fullName.trim();
+    if (trimmed.length < 2 || trimmed.length > 100) {
+      return NextResponse.json(
+        { error: "Full name must be between 2 and 100 characters." },
+        { status: 400 },
+      );
+    }
+    fullName = trimmed;
+  }
+
+  let mobile: string | undefined;
+  if (payload.mobile !== undefined && payload.mobile !== null && payload.mobile !== "") {
+    if (typeof payload.mobile !== "string" || !/^[+\d\s-]{8,16}$/.test(payload.mobile.trim())) {
+      return NextResponse.json({ error: "Please enter a valid mobile number." }, { status: 400 });
+    }
+    mobile = payload.mobile.trim();
+  }
+
   const preferredLanguage = LANGUAGES.includes(payload.preferredLanguage as (typeof LANGUAGES)[number])
     ? (payload.preferredLanguage as string)
     : undefined;
