@@ -3,8 +3,9 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { AuthorityDashboard } from "@/components/AuthorityDashboard";
 import { BuildingIcon, ShieldIcon } from "@/components/Icons";
+import { RoleSwitcher } from "@/components/RoleSwitcher";
 import { isSessionActive } from "@/lib/db";
-import { isAuthorityRole, SESSION_COOKIE, verifySessionToken } from "@/lib/security";
+import { resolveAuthoritySessionFromCookies } from "@/lib/security";
 
 export const metadata: Metadata = {
   title: "Authority Dashboard · NagrikBol",
@@ -15,9 +16,9 @@ export const dynamic = "force-dynamic";
 
 export default async function AuthorityDashboardPage() {
   const store = await cookies();
-  const session = verifySessionToken(store.get(SESSION_COOKIE)?.value);
-  if (!session || !isSessionActive(session.nonce) || !isAuthorityRole(session.role)) {
-    redirect("/authority/login");
+  const session = resolveAuthoritySessionFromCookies(store, isSessionActive);
+  if (!session) {
+    redirect("/demo");
   }
 
   return (
@@ -51,6 +52,12 @@ export default async function AuthorityDashboardPage() {
           Supervisor or System Admin).
         </p>
       </div>
+
+      {process.env.NAGRIKBOL_DEMO_MODE !== "false" && (
+        <div className="mt-4">
+          <RoleSwitcher />
+        </div>
+      )}
 
       <AuthorityDashboard />
     </div>

@@ -9,6 +9,7 @@ import {
   CITIZEN_COOKIE,
   createSessionToken,
   isAuthorityRole,
+  isHttpsRequest,
   SESSION_COOKIE,
   SESSION_TTL_MS,
   signCitizenId,
@@ -66,15 +67,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Cross-origin request blocked." }, { status: 403 });
   }
 
-  const clientIp = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  const rl = checkRateLimit(`login:${clientIp}`, 12, 300_000);
-  if (!rl.allowed) {
-    return NextResponse.json(
-      { error: "Too many login attempts. Please wait 5 minutes." },
-      { status: 429 },
-    );
-  }
-
   let body: unknown;
   try {
     body = await request.json();
@@ -91,11 +83,18 @@ export async function POST(request: Request) {
   };
 
   const portal = payload.portal === "authority" ? "authority" : "citizen";
-  const secure =
-    process.env.NODE_ENV === "production" && process.env.NAGRIKBOL_ALLOW_HTTP !== "true";
+  const secure = isHttpsRequest(request);
 
   // 1. Standard Email + Password Login
   if (typeof payload.email === "string" && typeof payload.password === "string") {
+    const clientIp = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+    const rl = checkRateLimit(`login:${clientIp}`, 20, 300_000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Too many login attempts. Please wait 5 minutes." },
+        { status: 429 },
+      );
+    }
     const email = payload.email.trim().toLowerCase();
     const acctRl = checkRateLimit(`login-acct:${email}`, 5, 900_000);
     if (!acctRl.allowed) {
@@ -191,6 +190,14 @@ export async function POST(request: Request) {
     );
   }
 
+  const demoRl = checkRateLimit(`demo-login:${request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local"}`, 100, 300_000);
+  if (!demoRl.allowed) {
+    return NextResponse.json(
+      { error: "Too many demo switches. Please wait a moment." },
+      { status: 429 },
+    );
+  }
+
   const role = DEMO_ROLES.includes(payload.role as (typeof DEMO_ROLES)[number])
     ? (payload.role as AuthRole)
     : null;
@@ -240,5 +247,14 @@ export async function POST(request: Request) {
     path: "/",
     maxAge: Math.floor(SESSION_TTL_MS / 1000),
   });
+  if (role === "citizen") {
+    response.cookies.set(CITIZEN_COOKIE, signCitizenId(userId), {
+      httpOnly: true,
+      sameSite: "lax",
+      secure,
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+    });
+  }
   return response;
 }

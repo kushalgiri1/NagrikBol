@@ -20,9 +20,12 @@ export async function GET() {
         id: session.userId,
         fullName: session.name,
         email: session.email || null,
+        mobile: null,
+        preferredLanguage: "en",
         role: session.role,
         organisation: session.organisation,
-        emailVerified: false,
+        emailVerified: session.userId.startsWith("demo-"),
+        isDemo: session.userId.startsWith("demo-"),
       },
     });
   }
@@ -90,6 +93,12 @@ export async function PATCH(request: Request) {
     ? (payload.preferredLanguage as string)
     : undefined;
 
+  if (session.userId.startsWith("demo-")) {
+    return NextResponse.json(
+      { error: "Demo profiles cannot be edited. Register a citizen account to save profile details." },
+      { status: 400 },
+    );
+  }
   const updated = updateUserProfile(session.userId, { fullName, mobile, preferredLanguage });
   if (!updated) {
     return NextResponse.json({ error: "User record not found." }, { status: 404 });

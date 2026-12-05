@@ -1,12 +1,20 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { DemoRole } from "@/lib/types";
 
 export interface RoleProfile {
   role: DemoRole;
   label: string;
   organisation: string;
+}
+
+export interface ClientSession {
+  userId: string;
+  email?: string;
+  role: DemoRole;
+  organisation: string;
+  name: string;
 }
 
 export const ROLE_PROFILES: Record<DemoRole, RoleProfile> = {
@@ -57,59 +65,100 @@ const STORAGE_KEY = "nagrikbol_demo_role";
 interface RoleContextValue {
   role: DemoRole;
   profile: RoleProfile;
-  setRole: (role: DemoRole) => Promise<void>;
+  session: ClientSession | null;
+  authenticated: boolean;
+  loading: boolean;
+  refreshSession: () => Promise<ClientSession | null>;
+  setRole: (role: DemoRole) => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
 }
 
 const RoleContext = createContext<RoleContextValue>({
   role: "citizen",
   profile: ROLE_PROFILES.citizen,
-  setRole: async () => {},
+  session: null,
+  authenticated: false,
+  loading: true,
+  refreshSession: async () => null,
+  setRole: async () => ({ ok: false }),
   logout: async () => {},
 });
 
 export function RoleProvider({ children }: { children: React.ReactNode }) {
   const [role, setRoleState] = useState<DemoRole>("citizen");
+  const [session, setSession] = useState<ClientSession | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    void (async () => {
-      try {
-        const res = await fetch("/api/auth/session", { cache: "no-store" });
-        if (res.ok) {
-          const data = (await res.json()) as { session?: { role?: DemoRole } | null };
-          if (data.session?.role && data.session.role in ROLE_PROFILES) {
-            setRoleState(data.session.role);
-            return;
+  const refreshSession = useCallback(async (): Promise<ClientSession | null> => {
+    try {
+      const res = await fetch("/api/auth/session", { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as { session?: ClientSession | null };
+        if (data.session?.role && data.session.role in ROLE_PROFILES) {
+          setSession(data.session);
+          setRoleState(data.session.role);
+          try {
+            window.localStorage.setItem(STORAGE_KEY, data.session.role);
+          } catch {
+            // Ignore storage errors
           }
+          return data.session;
         }
-        const saved = window.localStorage.getItem(STORAGE_KEY) as DemoRole | null;
-        if (saved && saved in ROLE_PROFILES) {
-          setRoleState(saved);
-        }
-      } catch {
-        // Ignore
       }
-    })();
+      setSession(null);
+      setRoleState("citizen");
+      try {
+        window.localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  async function setRole(next: DemoRole) {
-    setRoleState(next);
+  useEffect(() => {
+    void refreshSession();
+  }, [refreshSession]);
+
+  async function setRole(next: DemoRole): Promise<{ ok: boolean; error?: string }> {
     try {
-      window.localStorage.setItem(STORAGE_KEY, next);
-      await fetch("/api/auth/login", {
+      const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ role: next }),
       });
+      const raw = await res.text();
+      let data: { session?: ClientSession; error?: string } = {};
+      try {
+        data = JSON.parse(raw) as { session?: ClientSession; error?: string };
+      } catch {
+        // Non-JSON response
+      }
+      if (!res.ok || !data.session) {
+        return { ok: false, error: data.error || `Demo login failed (HTTP ${res.status}).` };
+      }
+      setSession(data.session);
+      setRoleState(data.session.role);
+      try {
+        window.localStorage.setItem(STORAGE_KEY, data.session.role);
+      } catch {
+        // Ignore storage errors
+      }
+      return { ok: true };
     } catch {
-      // Ignore storage/network errors
+      return { ok: false, error: "Network error while switching demo role." };
     }
   }
 
   async function logout() {
+    setSession(null);
     setRoleState("citizen");
     try {
-      window.localStorage.setItem(STORAGE_KEY, "citizen");
+      window.localStorage.removeItem(STORAGE_KEY);
       await fetch("/api/auth/logout", { method: "POST" });
     } catch {
       // Ignore
@@ -117,7 +166,18 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <RoleContext.Provider value={{ role, profile: ROLE_PROFILES[role], setRole, logout }}>
+    <RoleContext.Provider
+      value={{
+        role,
+        profile: ROLE_PROFILES[role],
+        session,
+        authenticated: Boolean(session),
+        loading,
+        refreshSession,
+        setRole,
+        logout,
+      }}
+    >
       {children}
     </RoleContext.Provider>
   );

@@ -17,7 +17,7 @@ import { AccountabilityPanel } from "@/components/AccountabilityPanel";
 import { SocialSharePanel } from "@/components/SocialSharePanel";
 import { analyzeAccountability } from "@/lib/accountability";
 import { isCitizen } from "@/lib/citizen";
-import { CITIZEN_COOKIE, verifyCitizenToken } from "@/lib/security";
+import { resolveCitizenIdFromCookies } from "@/lib/security";
 import { getComplaint } from "@/lib/db";
 import {
   CATEGORY_LABELS,
@@ -49,7 +49,7 @@ export default async function CitizenComplaintPage({
 }) {
   const { id } = await params;
   const cookieStore = await cookies();
-  const citizenId = verifyCitizenToken(cookieStore.get(CITIZEN_COOKIE)?.value);
+  const citizenId = resolveCitizenIdFromCookies(cookieStore);
   const complaint = getComplaint(id);
 
   if (!complaint || !citizenId || !isCitizen(complaint.citizen_id, citizenId)) notFound();

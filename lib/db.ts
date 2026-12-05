@@ -1461,3 +1461,11 @@ export function consumeEmailVerificationToken(rawToken: string): boolean {
   );
   return true;
 }
+
+export function reassignCitizenComplaints(fromCitizenId: string, toCitizenId: string) {
+  if (!fromCitizenId || !toCitizenId || fromCitizenId === toCitizenId) return;
+  if (fromCitizenId === "demo-citizen") return;
+  getDb()
+    .prepare("UPDATE complaints SET citizen_id = ?, updated_at = ? WHERE citizen_id = ?")
+    .run(toCitizenId, new Date().toISOString(), fromCitizenId);
+}

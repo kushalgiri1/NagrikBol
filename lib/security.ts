@@ -184,6 +184,54 @@ export function canAccessOrganisation(
   return complaintAssignedOrg === session.organisation;
 }
 
+export function isHttpsRequest(request: Request): boolean {
+  if (process.env.NAGRIKBOL_ALLOW_HTTP === "true") return false;
+  const proto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+  if (proto) return proto === "https";
+  try {
+    return new URL(request.url).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+export function resolveCitizenIdFromCookies(
+  cookieStore: { get: (name: string) => { value: string } | undefined },
+): string | null {
+  const session = verifySessionToken(cookieStore.get(SESSION_COOKIE)?.value);
+  if (session && session.role === "citizen" && session.userId) {
+    return session.userId;
+  }
+  const fromCookie = verifyCitizenToken(cookieStore.get(CITIZEN_COOKIE)?.value);
+  if (fromCookie) return fromCookie;
+  if (process.env.NAGRIKBOL_DEMO_MODE !== "false") {
+    return "demo-citizen";
+  }
+  return null;
+}
+
+export function resolveAuthoritySessionFromCookies(
+  cookieStore: { get: (name: string) => { value: string } | undefined },
+  isActive: (nonce: string) => boolean,
+): SessionPayload | null {
+  const session = verifySessionToken(cookieStore.get(SESSION_COOKIE)?.value);
+  if (session && isActive(session.nonce) && isAuthorityRole(session.role)) {
+    return session;
+  }
+  if (process.env.NAGRIKBOL_DEMO_MODE !== "false") {
+    return {
+      userId: "demo-municipal",
+      role: "municipal",
+      orgId: "ORG-MUNI-PUNE",
+      organisation: "Pune Municipal Works & Sanitation (Demo)",
+      name: "Municipal Officer",
+      exp: Date.now() + SESSION_TTL_MS,
+      nonce: "demo-default",
+    };
+  }
+  return null;
+}
+
 export function verifySameOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
   if (!origin) return true; // Non-browser / same-origin curl

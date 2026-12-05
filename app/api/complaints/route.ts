@@ -10,9 +10,10 @@ import { findDuplicateCandidates } from "@/lib/duplicates";
 import { sendComplaintLifecycleEmail } from "@/lib/email";
 import {
   CITIZEN_COOKIE,
+  isHttpsRequest,
+  resolveCitizenIdFromCookies,
   saveUploadedImage,
   signCitizenId,
-  verifyCitizenToken,
   verifySameOrigin,
 } from "@/lib/security";
 import {
@@ -35,7 +36,7 @@ function text(value: unknown, max: number): string {
 
 export async function GET() {
   const store = await cookies();
-  const citizenId = verifyCitizenToken(store.get(CITIZEN_COOKIE)?.value);
+  const citizenId = resolveCitizenIdFromCookies(store);
   if (!citizenId) {
     return NextResponse.json({ complaints: [] }, { headers: { "Cache-Control": "no-store" } });
   }
@@ -127,7 +128,7 @@ export async function POST(request: NextRequest) {
   }
 
   const cookieStore = await cookies();
-  let citizenId = verifyCitizenToken(cookieStore.get(CITIZEN_COOKIE)?.value);
+  let citizenId = resolveCitizenIdFromCookies(cookieStore);
   const isNewCitizen = !citizenId;
   if (!citizenId) citizenId = crypto.randomUUID();
 
@@ -166,7 +167,7 @@ export async function POST(request: NextRequest) {
     response.cookies.set(CITIZEN_COOKIE, signCitizenId(citizenId), {
       httpOnly: true,
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production" && process.env.NAGRIKBOL_ALLOW_HTTP !== "true",
+      secure: isHttpsRequest(request),
       path: "/",
       maxAge: 60 * 60 * 24 * 365,
     });

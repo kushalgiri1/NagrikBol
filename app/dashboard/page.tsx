@@ -3,7 +3,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { ArrowRightIcon, CategoryIcon, ClockIcon, ListIcon, MicIcon, PinIcon } from "@/components/Icons";
 import { StatusBadge } from "@/components/StatusBadge";
-import { CITIZEN_COOKIE, verifyCitizenToken } from "@/lib/security";
+import { resolveCitizenIdFromCookies } from "@/lib/security";
 import { complaintStats, listComplaints } from "@/lib/db";
 import { CATEGORY_LABELS, formatDate, LANGUAGE_LABELS } from "@/lib/labels";
 import { CATEGORY_SLA } from "@/lib/sla";
@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 
 export default async function CitizenDashboardPage() {
   const cookieStore = await cookies();
-  const citizenId = verifyCitizenToken(cookieStore.get(CITIZEN_COOKIE)?.value);
+  const citizenId = resolveCitizenIdFromCookies(cookieStore);
   const complaints = citizenId ? listComplaints({ citizenId }) : [];
   const stats = complaintStats(complaints);
   const awaitingVerification = complaints.filter(

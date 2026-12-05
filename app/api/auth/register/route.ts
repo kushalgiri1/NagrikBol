@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import {
   checkRateLimit,
@@ -6,6 +7,7 @@ import {
   createSessionRecord,
   createUserRecord,
   getUserByEmail,
+  reassignCitizenComplaints,
   recordAuditLog,
 } from "@/lib/db";
 import { dispatchEmailEvent } from "@/lib/email";
@@ -13,9 +15,11 @@ import {
   CITIZEN_COOKIE,
   createSessionToken,
   hashPassword,
+  isHttpsRequest,
   SESSION_COOKIE,
   SESSION_TTL_MS,
   signCitizenId,
+  verifyCitizenToken,
   verifySameOrigin,
   verifySessionToken,
 } from "@/lib/security";
@@ -104,6 +108,13 @@ export async function POST(request: Request) {
     emailVerified: false,
   });
 
+  // Preserve any complaints submitted anonymously from this browser before registration
+  const cookieStore = await cookies();
+  const anonCitizenId = verifyCitizenToken(cookieStore.get(CITIZEN_COOKIE)?.value);
+  if (anonCitizenId && anonCitizenId !== user.id) {
+    reassignCitizenComplaints(anonCitizenId, user.id);
+  }
+
   const verifyToken = createEmailVerificationToken(user.id);
   const emailDelivery = await dispatchEmailEvent({
     eventKey: `verify:${user.id}`,
@@ -154,8 +165,7 @@ export async function POST(request: Request) {
     },
     { status: 201 },
   );
-  const secure =
-    process.env.NODE_ENV === "production" && process.env.NAGRIKBOL_ALLOW_HTTP !== "true";
+  const secure = isHttpsRequest(request);
   response.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",

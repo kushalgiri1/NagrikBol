@@ -15,7 +15,7 @@ import { LanguageSection } from "@/components/LanguageSection";
 import { StatusBadge } from "@/components/StatusBadge";
 import { listComplaints } from "@/lib/db";
 import { CATEGORY_LABELS, formatDate } from "@/lib/labels";
-import { CITIZEN_COOKIE, verifyCitizenToken } from "@/lib/security";
+import { resolveCitizenIdFromCookies } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +48,7 @@ const actions = [
 
 export default async function HomePage() {
   const cookieStore = await cookies();
-  const citizenId = verifyCitizenToken(cookieStore.get(CITIZEN_COOKIE)?.value);
+  const citizenId = resolveCitizenIdFromCookies(cookieStore);
   const recentComplaints = citizenId ? listComplaints({ citizenId }).slice(0, 3) : [];
 
   return (

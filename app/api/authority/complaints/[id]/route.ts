@@ -10,11 +10,9 @@ import {
 import { sendComplaintLifecycleEmail } from "@/lib/email";
 import {
   canAccessOrganisation,
-  isAuthorityRole,
+  resolveAuthoritySessionFromCookies,
   saveUploadedImage,
-  SESSION_COOKIE,
   verifySameOrigin,
-  verifySessionToken,
 } from "@/lib/security";
 import { STATUSES, type Status } from "@/lib/types";
 
@@ -32,12 +30,9 @@ export async function PATCH(
   }
 
   const store = await cookies();
-  const session = verifySessionToken(store.get(SESSION_COOKIE)?.value);
-  if (!session || !isSessionActive(session.nonce)) {
+  const session = resolveAuthoritySessionFromCookies(store, isSessionActive);
+  if (!session) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
-  }
-  if (!isAuthorityRole(session.role)) {
-    return NextResponse.json({ error: "Forbidden: insufficient role." }, { status: 403 });
   }
 
   const { id } = await context.params;

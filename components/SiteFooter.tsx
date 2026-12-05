@@ -74,8 +74,13 @@ export function SiteFooter() {
                   </Link>
                 </li>
                 <li>
-                  <Link href="/authority/login" className="text-xs text-ink-faint hover:text-plum">
-                    Authority staff sign-in
+                  <Link href="/demo" className="hover:text-plum">
+                    Demo roles
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/authority/dashboard" className="text-xs text-ink-faint hover:text-plum">
+                    Authority Console (Demo)
                   </Link>
                 </li>
               </>

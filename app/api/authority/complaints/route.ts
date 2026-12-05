@@ -3,9 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { complaintStats, isSessionActive, listComplaints } from "@/lib/db";
 import {
   canAccessOrganisation,
-  isAuthorityRole,
-  SESSION_COOKIE,
-  verifySessionToken,
+  resolveAuthoritySessionFromCookies,
 } from "@/lib/security";
 import {
   CATEGORIES,
@@ -19,17 +17,11 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   const store = await cookies();
-  const session = verifySessionToken(store.get(SESSION_COOKIE)?.value);
-  if (!session || !isSessionActive(session.nonce)) {
+  const session = resolveAuthoritySessionFromCookies(store, isSessionActive);
+  if (!session) {
     return NextResponse.json(
       { error: "Authentication required for Authority Console." },
       { status: 401 },
-    );
-  }
-  if (!isAuthorityRole(session.role)) {
-    return NextResponse.json(
-      { error: "Forbidden: Citizen role cannot access Authority Console." },
-      { status: 403 },
     );
   }
 

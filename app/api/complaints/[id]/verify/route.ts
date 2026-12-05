@@ -4,9 +4,8 @@ import { getComplaint, recordAuditLog, submitCitizenVerification } from "@/lib/d
 import { sendComplaintLifecycleEmail } from "@/lib/email";
 import { verifyComplaintEvidence } from "@/lib/evidence";
 import {
-  CITIZEN_COOKIE,
+  resolveCitizenIdFromCookies,
   saveUploadedImage,
-  verifyCitizenToken,
   verifySameOrigin,
 } from "@/lib/security";
 
@@ -35,7 +34,7 @@ export async function POST(
   }
 
   const cookieStore = await cookies();
-  const citizenId = verifyCitizenToken(cookieStore.get(CITIZEN_COOKIE)?.value);
+  const citizenId = resolveCitizenIdFromCookies(cookieStore);
   if (!citizenId || existing.citizen_id !== citizenId) {
     return NextResponse.json(
       { error: "Not authorised to verify this complaint." },

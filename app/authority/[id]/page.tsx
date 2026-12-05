@@ -7,9 +7,7 @@ import { AccountabilityPanel } from "@/components/AccountabilityPanel";
 import { analyzeAccountability } from "@/lib/accountability";
 import {
   canAccessOrganisation,
-  isAuthorityRole,
-  SESSION_COOKIE,
-  verifySessionToken,
+  resolveAuthoritySessionFromCookies,
 } from "@/lib/security";
 import {
   ArrowLeftIcon,
@@ -41,9 +39,9 @@ export default async function AuthorityDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const store = await cookies();
-  const session = verifySessionToken(store.get(SESSION_COOKIE)?.value);
-  if (!session || !isSessionActive(session.nonce) || !isAuthorityRole(session.role)) {
-    redirect("/authority/login");
+  const session = resolveAuthoritySessionFromCookies(store, isSessionActive);
+  if (!session) {
+    redirect("/demo");
   }
 
   const { id } = await params;

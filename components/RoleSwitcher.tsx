@@ -1,5 +1,7 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { BuildingIcon, ShieldIcon } from "./Icons";
 import { ROLE_PROFILES, useDemoRole } from "./RoleProvider";
 import type { DemoRole } from "@/lib/types";
@@ -7,7 +9,22 @@ import type { DemoRole } from "@/lib/types";
 const ROLES: DemoRole[] = ["citizen", "municipal", "ngo", "officer", "supervisor", "admin"];
 
 export function RoleSwitcher({ compact = false }: { compact?: boolean }) {
+  const router = useRouter();
   const { role, profile, setRole } = useDemoRole();
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSelect(next: DemoRole) {
+    setError(null);
+    const res = await setRole(next);
+    if (!res.ok) {
+      setError(res.error || "Could not switch demo role.");
+      return;
+    }
+    if (next === "citizen") {
+      router.push("/dashboard");
+    }
+    router.refresh();
+  }
 
   if (compact) {
     return (
@@ -19,7 +36,7 @@ export function RoleSwitcher({ compact = false }: { compact?: boolean }) {
         <select
           value={role}
           aria-label="Demo role selector"
-          onChange={(e) => void setRole(e.target.value as DemoRole)}
+          onChange={(e) => void handleSelect(e.target.value as DemoRole)}
           className="pill h-9 cursor-pointer border border-hairline bg-paper px-2.5 text-xs font-semibold text-ink focus:border-plum focus:outline-none"
         >
           {ROLES.map((r) => (
@@ -56,7 +73,7 @@ export function RoleSwitcher({ compact = false }: { compact?: boolean }) {
                 key={r}
                 type="button"
                 aria-pressed={active}
-                onClick={() => void setRole(r)}
+                onClick={() => void handleSelect(r)}
                 className={`pill px-3.5 py-2 text-xs font-semibold transition ${
                   active
                     ? "bg-ink text-cream shadow-sm"
@@ -69,6 +86,11 @@ export function RoleSwitcher({ compact = false }: { compact?: boolean }) {
           })}
         </div>
       </div>
+      {error && (
+        <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
