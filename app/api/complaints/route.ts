@@ -138,6 +138,13 @@ export async function POST(request: NextRequest) {
     existingPool,
   );
 
+  const lat =
+    typeof payload.lat === "number" && Number.isFinite(payload.lat) ? payload.lat : null;
+  const lng =
+    typeof payload.lng === "number" && Number.isFinite(payload.lng) ? payload.lng : null;
+  const safetyRisk = payload.safety_risk === true;
+  const ward = text(payload.ward, 80) || null;
+
   const complaint = createComplaint(citizenId, {
     language,
     category,
@@ -147,6 +154,10 @@ export async function POST(request: NextRequest) {
     urgency,
     photos,
     citizen_email: citizenEmail,
+    lat,
+    lng,
+    safety_risk: safetyRisk,
+    ward,
   });
 
   const emailDelivery = await sendComplaintLifecycleEmail(complaint, "complaint_submitted");

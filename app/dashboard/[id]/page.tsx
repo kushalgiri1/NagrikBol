@@ -12,15 +12,19 @@ import {
   SparkIcon,
 } from "@/components/Icons";
 import { StatusBadge, UrgencyBadge } from "@/components/StatusBadge";
+import { CitizenEscalationPanel } from "@/components/CitizenEscalationPanel";
 import { CitizenVerificationPanel } from "@/components/CitizenVerificationPanel";
 import { AccountabilityPanel } from "@/components/AccountabilityPanel";
+import { ReadAloudButton } from "@/components/ReadAloudButton";
 import { SocialSharePanel } from "@/components/SocialSharePanel";
 import { analyzeAccountability } from "@/lib/accountability";
 import { isCitizen } from "@/lib/citizen";
 import { resolveCitizenIdFromCookies } from "@/lib/security";
-import { getComplaint } from "@/lib/db";
+import { getComplaint, listAssignments, listEscalationsFull } from "@/lib/db";
 import {
   CATEGORY_LABELS,
+  PLAIN_STATUS_HELP,
+  PRIORITY_STYLES,
   formatDateTime,
   LANGUAGE_LABELS,
   STATUS_LABELS,
@@ -54,6 +58,11 @@ export default async function CitizenComplaintPage({
 
   if (!complaint || !citizenId || !isCitizen(complaint.citizen_id, citizenId)) notFound();
 
+  const escalations = listEscalationsFull(id);
+  const assignments = listAssignments(id);
+  const plainStatusMsg =
+    PLAIN_STATUS_HELP[complaint.language]?.[complaint.status] ||
+    PLAIN_STATUS_HELP.en[complaint.status];
   const currentIndex = TIMELINE.indexOf(complaint.status);
   const accountability = analyzeAccountability(complaint);
   const isOverdue = Boolean(
@@ -61,6 +70,72 @@ export default async function CitizenComplaintPage({
       Date.now() > new Date(complaint.deadline_at).getTime() &&
       complaint.status !== "resolved",
   );
+
+  const sevenSteps = [
+    {
+      label: "Submitted",
+      done: true,
+      sub: `Received ${formatDateTime(complaint.created_at)}`,
+    },
+    {
+      label: "Reviewed",
+      done: Boolean(complaint.acknowledged_at) || complaint.status !== "pending",
+      sub: complaint.acknowledged_at
+        ? `Reviewed ${formatDateTime(complaint.acknowledged_at)}`
+        : "Waiting for officer review",
+    },
+    {
+      label: "Assigned",
+      done:
+        Boolean(complaint.assigned_org) ||
+        complaint.status === "assigned" ||
+        complaint.status === "in_progress" ||
+        complaint.status === "awaiting_verification" ||
+        complaint.status === "resolved",
+      sub:
+        complaint.assigned_team ||
+        complaint.department_name ||
+        complaint.assigned_org ||
+        "Pending team assignment",
+    },
+    {
+      label: "In Progress",
+      done:
+        complaint.status === "in_progress" ||
+        complaint.status === "awaiting_verification" ||
+        complaint.status === "resolved",
+      sub: complaint.progress_notes || "Field work underway",
+    },
+    {
+      label: "Evidence Submitted",
+      done:
+        complaint.authority_photos.length > 0 ||
+        complaint.status === "awaiting_verification" ||
+        complaint.status === "resolved",
+      sub:
+        complaint.authority_photos.length > 0
+          ? `${complaint.authority_photos.length} completion photo(s) uploaded`
+          : "Awaiting completion photos",
+    },
+    {
+      label: "Awaiting Citizen Verification",
+      done:
+        complaint.status === "awaiting_verification" ||
+        complaint.status === "resolved" ||
+        complaint.status === "disputed",
+      sub: "Citizen checks whether work is complete",
+    },
+    {
+      label: complaint.status === "disputed" ? "Disputed" : "Verified / Disputed",
+      done: complaint.status === "resolved" || complaint.status === "disputed",
+      sub:
+        complaint.status === "resolved"
+          ? "Confirmed solved by citizen"
+          : complaint.status === "disputed"
+            ? "Marked not solved · sent for review"
+            : "Pending your final confirmation",
+    },
+  ];
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 pb-20 pt-8 sm:px-6">
@@ -80,6 +155,28 @@ export default async function CitizenComplaintPage({
             </span>
             <StatusBadge status={complaint.status} />
             <UrgencyBadge urgency={complaint.urgency} />
+            <span
+              className={`pill inline-flex items-center px-2.5 py-0.5 text-xs font-semibold ring-1 ${
+                PRIORITY_STYLES[complaint.priority_level ?? "Normal"] || PRIORITY_STYLES.Normal
+              }`}
+            >
+              {complaint.priority_level ?? "Normal"} Priority
+            </span>
+            {(complaint.unique_citizen_count ?? 1) > 1 && (
+              <span className="pill bg-plum-soft px-2.5 py-0.5 text-xs font-semibold text-plum">
+                {complaint.unique_citizen_count} unique citizens
+              </span>
+            )}
+            {isOverdue && (
+              <span className="pill bg-rose-100 px-2.5 py-0.5 text-xs font-semibold text-rose-800">
+                Overdue
+              </span>
+            )}
+            {(complaint.escalation_level ?? 0) > 0 && (
+              <span className="pill bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+                Escalated L{complaint.escalation_level}
+              </span>
+            )}
           </div>
           <h1 className="mt-2 font-serif text-3xl tracking-tight text-ink">
             {CATEGORY_LABELS.en[complaint.category]}
@@ -97,6 +194,11 @@ export default async function CitizenComplaintPage({
         </Link>
       </div>
 
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-plum/25 bg-plum-soft/40 px-4 py-3">
+        <p className="text-sm font-medium text-ink">{plainStatusMsg}</p>
+        <ReadAloudButton text={plainStatusMsg} lang={complaint.language} label="Listen to status" />
+      </div>
+
       <div className="mt-6 grid gap-4 lg:grid-cols-[1.5fr_1fr]">
         <div className="space-y-4">
           <CitizenVerificationPanel
@@ -105,6 +207,19 @@ export default async function CitizenComplaintPage({
             verificationStatus={complaint.citizen_verification_status}
             authorityPhotos={complaint.authority_photos}
             resolutionNote={complaint.resolution_note}
+          />
+
+          <CitizenEscalationPanel
+            complaintId={complaint.id}
+            status={complaint.status}
+            escalationLevel={complaint.escalation_level ?? 0}
+            currentAuthority={complaint.current_authority_level ?? null}
+            previousAuthority={complaint.previous_authority ?? null}
+            escalationReason={complaint.escalation_reason ?? null}
+            escalatedAt={complaint.escalated_at}
+            deadlineAt={complaint.deadline_at}
+            nextActionRequired={complaint.next_action_required ?? null}
+            escalations={escalations}
           />
 
           {(complaint.status === "disputed" || complaint.status === "under_review") && (
@@ -209,51 +324,59 @@ export default async function CitizenComplaintPage({
         <div className="space-y-4">
           <section className="card p-5">
             <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-faint">
-              Progress
+              Complaint Progress Timeline
             </h2>
-            <ol className="mt-4 space-y-4">
-              {TIMELINE.map((status, index) => {
-                const reached = index <= currentIndex;
-                return (
-                  <li key={status} className="flex gap-3">
-                    <div className="flex flex-col items-center">
+            <ol className="mt-4 space-y-3.5">
+              {sevenSteps.map((step, index) => (
+                <li key={step.label} className="flex gap-3">
+                  <div className="flex flex-col items-center">
+                    <span
+                      className={`flex h-6 w-6 items-center justify-center rounded-full text-[0.62rem] font-bold ${
+                        step.done ? "bg-ink text-cream" : "bg-cream-deep text-ink-faint"
+                      }`}
+                    >
+                      {index + 1}
+                    </span>
+                    {index < sevenSteps.length - 1 && (
                       <span
-                        className={`flex h-6 w-6 items-center justify-center rounded-full text-[0.6rem] font-bold ${
-                          reached ? "bg-ink text-cream" : "bg-cream-deep text-ink-faint"
+                        className={`mt-1 h-7 w-[2px] ${
+                          step.done ? "bg-ink/50" : "bg-hairline"
                         }`}
-                      >
-                        {index + 1}
-                      </span>
-                      {index < TIMELINE.length - 1 && (
-                        <span
-                          className={`mt-1 h-8 w-[2px] ${
-                            index < currentIndex ? "bg-ink/50" : "bg-hairline"
-                          }`}
-                          aria-hidden="true"
-                        />
-                      )}
-                    </div>
-                    <div>
-                      <p className={`text-sm font-semibold ${reached ? "text-ink" : "text-ink-faint"}`}>
-                        {STATUS_LABELS[status]}
-                      </p>
-                      <p className="text-[0.7rem] text-ink-faint">
-                        {status === "pending"
-                          ? "Recorded in the demo system"
-                          : status === "assigned"
-                            ? complaint.assigned_org || "Assigned to civic unit"
-                            : status === "in_progress"
-                              ? "Field work in progress"
-                              : status === "awaiting_verification"
-                                ? "Authority marked resolved · waiting for you"
-                                : "Confirmed resolved by citizen"}
-                      </p>
-                    </div>
-                  </li>
-                );
-              })}
+                        aria-hidden="true"
+                      />
+                    )}
+                  </div>
+                  <div>
+                    <p className={`text-sm font-semibold ${step.done ? "text-ink" : "text-ink-faint"}`}>
+                      {step.label}
+                    </p>
+                    <p className="text-[0.72rem] text-ink-faint">{step.sub}</p>
+                  </div>
+                </li>
+              ))}
             </ol>
           </section>
+
+          {assignments.length > 0 && (
+            <section className="card p-5">
+              <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-faint">
+                Assigned Team &amp; Department
+              </h2>
+              <p className="mt-2 text-sm font-semibold text-ink">
+                {complaint.department_name || complaint.assigned_org || "Municipal Department"}
+              </p>
+              {complaint.assigned_team && (
+                <p className="mt-0.5 text-xs text-ink-soft">
+                  Team / Officer: {complaint.assigned_team}
+                </p>
+              )}
+              {complaint.expected_completion_at && (
+                <p className="mt-0.5 text-xs text-ink-soft">
+                  Expected completion: {formatDateTime(complaint.expected_completion_at)}
+                </p>
+              )}
+            </section>
+          )}
 
           <section className="card p-5">
             <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-faint">

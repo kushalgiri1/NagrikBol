@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { AuthorityActionPanel } from "@/components/AuthorityActionPanel";
 import { AuthorityUpdateForm } from "@/components/AuthorityUpdateForm";
 import { AccountabilityPanel } from "@/components/AccountabilityPanel";
 import { analyzeAccountability } from "@/lib/accountability";
 import {
-  canAccessOrganisation,
+  canAccessComplaint,
   resolveAuthoritySessionFromCookies,
 } from "@/lib/security";
 import {
@@ -19,9 +20,17 @@ import {
   ShieldIcon,
 } from "@/components/Icons";
 import { StatusBadge, UrgencyBadge } from "@/components/StatusBadge";
-import { getComplaint, isSessionActive } from "@/lib/db";
+import {
+  getComplaint,
+  isSessionActive,
+  listAssignments,
+  listDepartments,
+  listEscalationsFull,
+  listOrganisations,
+} from "@/lib/db";
 import {
   CATEGORY_LABELS,
+  PRIORITY_STYLES,
   formatDateTime,
   LANGUAGE_NAMES,
   STATUS_LABELS,
@@ -47,10 +56,14 @@ export default async function AuthorityDetailPage({
   const { id } = await params;
   const complaint = getComplaint(id);
   if (!complaint) notFound();
-  if (!canAccessOrganisation(session, complaint.assigned_org, complaint.assigned_org_id)) {
+  if (!canAccessComplaint(session, complaint)) {
     redirect("/authority/dashboard");
   }
   const accountability = analyzeAccountability(complaint);
+  const departments = listDepartments();
+  const organisations = listOrganisations();
+  const assignments = listAssignments(id);
+  const escalations = listEscalationsFull(id);
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 pb-20 pt-8 sm:px-6">
@@ -70,6 +83,18 @@ export default async function AuthorityDetailPage({
             </span>
             <StatusBadge status={complaint.status} />
             <UrgencyBadge urgency={complaint.urgency} />
+            <span
+              className={`pill inline-flex items-center px-2.5 py-0.5 text-xs font-semibold ring-1 ${
+                PRIORITY_STYLES[complaint.priority_level ?? "Normal"] || PRIORITY_STYLES.Normal
+              }`}
+            >
+              {complaint.priority_level ?? "Normal"} Priority
+            </span>
+            {(complaint.unique_citizen_count ?? 1) > 1 && (
+              <span className="pill bg-plum-soft px-2.5 py-0.5 text-xs font-semibold text-plum">
+                {complaint.unique_citizen_count} unique citizens
+              </span>
+            )}
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2.5">
             <h1 className="font-serif text-2xl tracking-tight text-ink sm:text-3xl">
@@ -89,6 +114,18 @@ export default async function AuthorityDetailPage({
 
       <div className="mt-6 grid gap-4 lg:grid-cols-[1.55fr_1fr]">
         <div className="space-y-4">
+          <AuthorityActionPanel
+            complaintId={complaint.id}
+            userRole={session.role}
+            currentPriority={complaint.priority_level ?? "Normal"}
+            currentDepartmentId={complaint.department_id ?? null}
+            currentOrgId={complaint.assigned_org_id}
+            currentTeam={complaint.assigned_team ?? null}
+            departments={departments}
+            organisations={organisations}
+            assignments={assignments}
+            escalations={escalations}
+          />
           <section className="card p-5 sm:p-6">
             <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-faint">
               Citizen&apos;s complaint

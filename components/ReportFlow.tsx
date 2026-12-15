@@ -19,8 +19,9 @@ import {
   TypeIcon,
   VolumeIcon,
 } from "@/components/Icons";
+import { useLanguage } from "@/components/LanguageProvider";
 import { missingFields } from "@/lib/extract";
-import { CATEGORY_OPTIONS, REPORT_COPY, URGENCY_OPTIONS } from "@/lib/i18n";
+import { CATEGORY_OPTIONS, REPORT_COPY, URGENCY_OPTIONS, VOICE_ASSISTANT_COPY } from "@/lib/i18n";
 import { readStoredLanguage, storeLanguage } from "@/lib/lang-preference";
 import { CATEGORY_LABELS, LANGUAGE_LABELS, URGENCY_LABELS } from "@/lib/labels";
 import { CATEGORY_SLA } from "@/lib/sla";
@@ -65,8 +66,8 @@ const LANGUAGE_SAMPLES: Record<Language, { native: string; english: string; samp
   },
 };
 
-type RecognitionAlternative = { transcript: string };
-type RecognitionResult = { isFinal: boolean; 0: RecognitionAlternative; length: number };
+type RecognitionAlternative = { transcript: string; confidence?: number };
+type RecognitionResult = { isFinal: boolean; [index: number]: RecognitionAlternative; length: number };
 type RecognitionEvent = {
   resultIndex: number;
   results: { length: number; [index: number]: RecognitionResult };
@@ -125,9 +126,15 @@ export function ReportFlow({
   initialMode?: Mode;
   initialLanguage?: Language;
 }) {
-  const [lang, setLang] = useState<Language>(initialLanguage ?? "mr");
-  const [stage, setStage] = useState<Stage>(initialLanguage ? "speak" : "language");
+  const { lang: globalLang, hasSelected, setLang: setGlobalLang } = useLanguage();
+  const [lang, setLang] = useState<Language>(initialLanguage ?? globalLang ?? "mr");
+  const [stage, setStage] = useState<Stage>(
+    initialLanguage || hasSelected ? "speak" : "language",
+  );
   const [mode, setMode] = useState<Mode>(initialMode);
+  const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
+  const [awaitingReadBack, setAwaitingReadBack] = useState(false);
+  const [listeningCmd, setListeningCmd] = useState(false);
   const [text, setText] = useState("");
   const [listening, setListening] = useState(false);
   const [srSupported, setSrSupported] = useState<boolean | null>(null);
@@ -154,7 +161,9 @@ export function ReportFlow({
   >("idle");
 
   const t = REPORT_COPY[lang];
+  const v = VOICE_ASSISTANT_COPY[lang];
   const recognitionRef = useRef<Recognition | null>(null);
+  const cmdRecognitionRef = useRef<Recognition | null>(null);
   const baseTextRef = useRef("");
 
   function speakText(phrase: string, language: Language = lang) {
@@ -162,8 +171,19 @@ export function ReportFlow({
     try {
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(phrase);
-      utterance.lang = LOCALES[language];
+      const targetLang = LOCALES[language];
+      utterance.lang = targetLang;
       utterance.rate = 0.95;
+      utterance.pitch = 1.05;
+      const voices = window.speechSynthesis.getVoices();
+      const femaleHint = /female|woman|heera|lekha|kalpana|swara|neerja|aditi|raveena|priya|google हिन्दी|natural/i;
+      const langPrefix = targetLang.split("-")[0];
+      const femaleVoice =
+        voices.find((v) => v.lang === targetLang && femaleHint.test(v.name)) ||
+        voices.find((v) => v.lang.startsWith(langPrefix) && femaleHint.test(v.name)) ||
+        voices.find((v) => v.lang === targetLang) ||
+        voices.find((v) => v.lang.startsWith(langPrefix));
+      if (femaleVoice) utterance.voice = femaleVoice;
       window.speechSynthesis.speak(utterance);
     } catch {
       // Ignore TTS errors on unsupported devices
@@ -239,12 +259,61 @@ export function ReportFlow({
     setListening(false);
   }
 
+  function startVoiceCommandListener() {
+    const speechWindow = window as SpeechWindow;
+    const RecognitionCtor =
+      speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+    if (!RecognitionCtor) return;
+    try {
+      cmdRecognitionRef.current?.abort();
+      const cmdRec = new RecognitionCtor();
+      cmdRec.lang = LOCALES[lang];
+      cmdRec.continuous = false;
+      cmdRec.interimResults = false;
+      cmdRec.maxAlternatives = 1;
+      cmdRec.onresult = (event) => {
+        const spoken = (event.results[0]?.[0]?.transcript || "").toLowerCase().trim();
+        setListeningCmd(false);
+        if (!spoken) {
+          setError(v.unclearSpeech);
+          return;
+        }
+        if (/\b(yes|yeah|ok|okay|correct|submit|haan|ha|ho|sahi|barobar)\b|हाँ|हो|बरोबर|सही/i.test(spoken)) {
+          setAwaitingReadBack(false);
+          void readComplaint();
+        } else if (/\b(no|change|again|retry|nahi|nako)\b|नहीं|नाही|पुन्हा|दोबारा/i.test(spoken)) {
+          setAwaitingReadBack(false);
+          setText("");
+          startListening();
+        } else if (/\b(repeat|listen|sunao)\b|पुन्हा सांगा|दोहराएं/i.test(spoken)) {
+          speakText(`${text}. ${v.readBackQuestion}`, lang);
+        } else {
+          setError(v.unclearSpeech);
+          if (autoSpeak) speakText(v.unclearSpeech, lang);
+        }
+      };
+      cmdRec.onerror = () => setListeningCmd(false);
+      cmdRec.onend = () => setListeningCmd(false);
+      cmdRecognitionRef.current = cmdRec;
+      setListeningCmd(true);
+      cmdRec.start();
+    } catch {
+      setListeningCmd(false);
+    }
+  }
+
   function startListening() {
     if (listening) {
       stopListening();
       return;
     }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    cmdRecognitionRef.current?.abort();
+    setListeningCmd(false);
     setError(null);
+    setAwaitingReadBack(false);
     const speechWindow = window as SpeechWindow;
     const RecognitionCtor =
       speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
@@ -260,8 +329,22 @@ export function ReportFlow({
       recognition.lang = LOCALES[lang];
       recognition.continuous = true;
       recognition.interimResults = true;
-      recognition.maxAlternatives = 1;
+      recognition.maxAlternatives = 3;
       baseTextRef.current = text.trim() ? `${text.trim()} ` : "";
+      let latestTranscript = text.trim();
+
+      const civicBoostRe =
+        /\b(hole|pothole|road|garbage|trash|water|leak|drain|gutter|streetlight|light|broken|wire)\b|गड्ढा|खड्डा|कचरा|पानी|नाली|स्ट्रीट|होल/i;
+
+      const pickBestTranscript = (res: RecognitionResult): string => {
+        let best = res[0]?.transcript ?? "";
+        if (civicBoostRe.test(best)) return best;
+        for (let a = 1; a < Math.min(res.length, 3); a += 1) {
+          const alt = res[a]?.transcript ?? "";
+          if (alt && civicBoostRe.test(alt)) return alt;
+        }
+        return best;
+      };
 
       recognition.onresult = (event) => {
         let finalText = "";
@@ -269,10 +352,12 @@ export function ReportFlow({
         for (let index = 0; index < event.results.length; index += 1) {
           const result = event.results[index];
           if (!result) continue;
-          if (result.isFinal) finalText += `${result[0].transcript} `;
-          else interim += result[0].transcript;
+          const chosen = pickBestTranscript(result);
+          if (result.isFinal) finalText += `${chosen} `;
+          else interim += chosen;
         }
-        setText(`${baseTextRef.current}${finalText}${interim}`.replace(/\s+/g, " ").trim());
+        latestTranscript = `${baseTextRef.current}${finalText}${interim}`.replace(/\s+/g, " ").trim();
+        setText(latestTranscript);
       };
 
       recognition.onerror = (event) => {
@@ -286,7 +371,17 @@ export function ReportFlow({
         setListening(false);
       };
 
-      recognition.onend = () => setListening(false);
+      recognition.onend = () => {
+        setListening(false);
+        if (latestTranscript.trim().length >= 3) {
+          setAwaitingReadBack(true);
+          if (autoSpeak) {
+            speakText(`${latestTranscript}. ${v.readBackQuestion}`, lang);
+          }
+        } else if (mode === "voice") {
+          setError(v.unclearSpeech);
+        }
+      };
       recognitionRef.current = recognition;
       recognition.start();
       setMode("voice");
@@ -300,6 +395,7 @@ export function ReportFlow({
   async function readComplaint() {
     if (text.trim().length < 3) return;
     stopListening();
+    setAwaitingReadBack(false);
     setReading(true);
     setError(null);
     try {
@@ -309,11 +405,18 @@ export function ReportFlow({
         body: JSON.stringify({ text: text.trim(), language: lang }),
       });
       if (!response.ok) throw new Error("extract failed");
-      const reading = (await response.json()) as Extracted;
-      setExtracted(reading);
+      const readingResult = (await response.json()) as Extracted;
+      if (selectedCategory && !readingResult.category) {
+        readingResult.category = selectedCategory;
+      }
+      if (!readingResult.urgency) {
+        readingResult.urgency = "medium";
+      }
+      readingResult.missing = missingFields(readingResult);
+      setExtracted(readingResult);
       setStage("review");
-      if (autoSpeak && reading.missing.length > 0) {
-        const firstMissing = reading.missing[0];
+      if (autoSpeak && readingResult.missing.length > 0) {
+        const firstMissing = readingResult.missing[0];
         const question =
           firstMissing === "category"
             ? t.needCategory
@@ -701,35 +804,93 @@ export function ReportFlow({
             </div>
 
             {mode === "voice" ? (
-              <div className="mt-8 flex flex-col items-center">
+              <div className="mt-6 flex flex-col items-center">
+                {/* Visual Category Picker without requiring reading */}
+                <div className="mb-6 w-full rounded-xl border border-hairline bg-cream/50 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-navy">{v.categoryIntro}</p>
+                    {ttsSupported && (
+                      <button
+                        type="button"
+                        onClick={() => speakText(v.categoryIntro, lang)}
+                        className="inline-flex items-center gap-1 rounded-md border border-hairline bg-paper px-2.5 py-1 text-xs font-semibold text-teal hover:border-teal"
+                      >
+                        <VolumeIcon className="h-3.5 w-3.5" />
+                        Listen
+                      </button>
+                    )}
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {CATEGORY_OPTIONS[lang].map((opt) => {
+                      const active = selectedCategory === opt.value;
+                      return (
+                        <div
+                          key={opt.value}
+                          className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 transition ${
+                            active
+                              ? "border-teal bg-teal-soft text-navy"
+                              : "border-hairline bg-paper text-ink hover:border-teal/50"
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedCategory(opt.value);
+                              if (autoSpeak) speakText(v.categoryExplanations[opt.value], lang);
+                            }}
+                            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                          >
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-teal-soft text-teal">
+                              <CategoryIcon category={opt.value} className="h-5 w-5" />
+                            </span>
+                            <span className="truncate text-xs font-semibold">{opt.label}</span>
+                          </button>
+                          {ttsSupported && (
+                            <button
+                              type="button"
+                              aria-label={`Listen to ${opt.label}`}
+                              onClick={() => speakText(v.categoryExplanations[opt.value], lang)}
+                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-cream/60 text-teal hover:bg-teal-soft"
+                            >
+                              <VolumeIcon className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div className="relative flex h-40 w-40 items-center justify-center">
                   {listening && (
                     <>
-                      <span className="listening-ring absolute inset-0 rounded-full border border-plum/35" />
-                      <span className="listening-ring absolute inset-0 rounded-full border border-plum/25" />
-                      <span className="listening-ring absolute inset-0 rounded-full border border-plum/15" />
+                      <span className="listening-ring absolute inset-0 rounded-full border border-teal/40" />
+                      <span className="listening-ring absolute inset-0 rounded-full border border-teal/25" />
                     </>
                   )}
                   <button
                     type="button"
                     onClick={startListening}
                     aria-pressed={listening}
-                    aria-label={listening ? t.micStop : t.micIdle}
-                    className={`relative flex h-32 w-32 items-center justify-center rounded-full text-white shadow-[0_24px_50px_-20px_rgba(234,88,12,0.85)] transition active:scale-95 ${
+                    aria-label={listening ? t.micStop : v.speakPrompt}
+                    className={`relative flex h-32 w-32 flex-col items-center justify-center gap-1 rounded-full text-white shadow-lg transition active:scale-95 ${
                       listening
-                        ? "bg-gradient-to-br from-[#fb923c] to-[#c2410c]"
-                        : "bg-gradient-to-br from-[#f97316] to-[#ea580c] hover:scale-[1.02]"
+                        ? "bg-[#B83A3A] hover:bg-[#9A2C2C]"
+                        : "bg-teal hover:bg-teal-deep"
                     }`}
                   >
-                    {listening ? <StopGlyph /> : <MicIcon className="h-11 w-11" />}
+                    {listening ? <StopGlyph /> : <MicIcon className="h-10 w-10" />}
+                    <span className="text-[0.7rem] font-semibold">
+                      {listening ? "Stop" : v.speakPrompt}
+                    </span>
                   </button>
                 </div>
 
                 <div className="mt-4 text-center" aria-live="polite">
-                  <p className="text-base font-semibold text-ink">
-                    {listening ? t.micListening : t.micIdle}
+                  <p className="text-base font-semibold text-navy">
+                    {listening ? v.listeningNow : v.speakPrompt}
                   </p>
-                  <p className="mt-1 text-xs text-ink-faint">
+                  <p className="mt-1 text-xs text-ink-soft">
                     {listening ? t.micStop : t.micHint}
                   </p>
                 </div>
@@ -739,7 +900,7 @@ export function ReportFlow({
                     {[0.4, 0.75, 1, 0.55, 0.9, 0.45, 0.8, 0.6, 0.35].map((height, index) => (
                       <span
                         key={index}
-                        className="wave-bar w-1.5 rounded-full bg-plum/70"
+                        className="wave-bar w-1.5 rounded-full bg-teal/75"
                         style={{ height: `${height * 100}%`, animationDelay: `${index * 0.09}s` }}
                       />
                     ))}
@@ -787,25 +948,76 @@ export function ReportFlow({
             )}
 
             {mode === "voice" && srSupported !== false && text.trim().length > 0 && (
-              <div className="mt-6">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-faint">
-                    Transcript
+              <div className="mt-6 rounded-xl border-2 border-teal/40 bg-teal-soft/40 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold uppercase tracking-[0.12em] text-teal">
+                    {v.readBackQuestion}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => setMode("text")}
-                    className="text-xs font-semibold text-plum hover:underline"
-                  >
-                    {t.edit}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {ttsSupported && (
+                      <button
+                        type="button"
+                        onClick={() => speakText(`${text}. ${v.readBackQuestion}`, lang)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-paper px-3 py-1.5 text-xs font-semibold text-navy hover:border-teal"
+                      >
+                        <VolumeIcon className="h-3.5 w-3.5 text-teal" />
+                        {v.replayBtn}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setMode("text")}
+                      className="text-xs font-semibold text-teal hover:underline"
+                    >
+                      {t.edit}
+                    </button>
+                  </div>
                 </div>
                 <p
-                  className="mt-2 rounded-2xl border border-hairline bg-cream/60 p-4 text-[0.95rem] leading-relaxed text-ink"
+                  className="mt-2.5 rounded-lg border border-hairline bg-paper p-3.5 text-sm leading-relaxed text-navy"
                   aria-live="polite"
                 >
                   {text}
                 </p>
+
+                {awaitingReadBack && (
+                  <div className="mt-3 space-y-2.5">
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => void readComplaint()}
+                        className="btn-primary py-3 text-sm"
+                      >
+                        <CheckIcon className="h-4 w-4" />
+                        {v.yesSubmit}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAwaitingReadBack(false);
+                          setText("");
+                          startListening();
+                        }}
+                        className="btn-secondary py-3 text-sm"
+                      >
+                        <MicIcon className="h-4 w-4 text-[#B83A3A]" />
+                        {v.noSpeakAgain}
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[0.72rem] text-ink-soft">{v.voiceCommandHint}</span>
+                      <button
+                        type="button"
+                        onClick={startVoiceCommandListener}
+                        disabled={listeningCmd}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-teal/40 bg-paper px-3 py-1.5 text-xs font-semibold text-teal"
+                      >
+                        <MicIcon className="h-3.5 w-3.5" />
+                        {listeningCmd ? v.listeningNow : "Answer by Voice"}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1162,10 +1374,54 @@ export function ReportFlow({
         {/* SUMMARY -------------------------------------------------------- */}
         {stage === "summary" && extracted && extracted.category && extracted.urgency && (
           <section className="card p-5 sm:p-8">
-            <h1 className="font-serif text-2xl tracking-tight text-ink sm:text-3xl">
-              {t.summaryTitle}
-            </h1>
-            <p className="mt-1.5 text-sm text-ink-soft">{t.summarySubtitle}</p>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h1 className="font-display text-2xl font-bold tracking-tight text-navy sm:text-3xl">
+                  {t.summaryTitle}
+                </h1>
+                <p className="mt-1.5 text-sm text-ink-soft">{t.summarySubtitle}</p>
+              </div>
+              {ttsSupported && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const summarySpeech = `${CATEGORY_LABELS[lang][extracted.category!]} — ${extracted.location ?? ""}. ${extracted.description ?? ""}. ${v.readBackQuestion}`;
+                    speakText(summarySpeech, lang);
+                  }}
+                  className="btn-secondary px-4 py-2.5 text-xs"
+                >
+                  <VolumeIcon className="h-4 w-4 text-teal" />
+                  <span>{v.reviewListen}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setStage("speak")}
+                className="rounded-lg border border-hairline bg-cream px-3 py-1.5 text-xs font-semibold text-navy hover:border-teal"
+              >
+                {v.retryBtn}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStage("review");
+                  setEditing("location");
+                }}
+                className="rounded-lg border border-hairline bg-cream px-3 py-1.5 text-xs font-semibold text-navy hover:border-teal"
+              >
+                {v.changeLocation}
+              </button>
+              <button
+                type="button"
+                onClick={() => setStage("review")}
+                className="rounded-lg border border-hairline bg-cream px-3 py-1.5 text-xs font-semibold text-navy hover:border-teal"
+              >
+                {v.changePhoto}
+              </button>
+            </div>
 
             <div className="mt-6 overflow-hidden rounded-2xl border border-hairline">
               <div className="flex items-center gap-3 border-b border-hairline bg-plum-soft/40 px-4 py-3.5">

@@ -433,40 +433,60 @@ export const REPORT_COPY: Record<Language, ReportCopy> = {
 };
 
 export interface NavCopy {
+  home: string;
   report: string;
   complaints: string;
+  howItWorks: string;
   authority: string;
+  authorityPortal: string;
   start: string;
+  help: string;
   languageLabel: string;
 }
 
 export const NAV_COPY: Record<Language, NavCopy> = {
   en: {
+    home: "Home",
     report: "Report",
-    complaints: "My complaints",
+    complaints: "My Complaints",
+    howItWorks: "How It Works",
     authority: "Authority",
-    start: "Start reporting",
+    authorityPortal: "Authority Portal",
+    start: "Start Reporting",
+    help: "Help",
     languageLabel: "Language",
   },
   mr: {
+    home: "मुख्यपृष्ठ",
     report: "तक्रार",
     complaints: "माझ्या तक्रारी",
+    howItWorks: "कसे काम करते",
     authority: "प्राधिकरण",
+    authorityPortal: "अधिकारी पोर्टल",
     start: "तक्रार नोंदवा",
+    help: "मदत",
     languageLabel: "भाषा",
   },
   hi: {
+    home: "होम",
     report: "शिकायत",
     complaints: "मेरी शिकायतें",
+    howItWorks: "कैसे काम करता है",
     authority: "प्राधिकरण",
+    authorityPortal: "अधिकारी पोर्टल",
     start: "शिकायत दर्ज करें",
+    help: "मदद",
     languageLabel: "भाषा",
   },
   hg: {
+    home: "Home",
     report: "Report",
     complaints: "Meri Complaints",
+    howItWorks: "Kaise Kaam Karta Hai",
     authority: "Authority",
+    authorityPortal: "Authority Portal",
     start: "Bolo & Report",
+    help: "Madad",
     languageLabel: "Bhasha",
   },
 };
@@ -576,4 +596,165 @@ export const URGENCY_OPTIONS: Record<Language, Array<{ value: Urgency; label: st
     { value: "medium", label: "Normal" },
     { value: "high", label: "Turant / Urgent" },
   ],
+};
+
+export const CITIZEN_STATUS_SIMPLE: Record<Language, Record<string, string>> = {
+  en: {
+    pending: "Received · Someone is checking it",
+    assigned: "Assigned to a team",
+    in_progress: "Work has started",
+    awaiting_verification: "Work marked completed · Please check if it is fixed",
+    resolved: "Fixed and verified by you",
+    disputed: "You reported that it is not fixed",
+    under_review: "Sent to a higher officer",
+    reopened: "Reopened for more work",
+  },
+  mr: {
+    pending: "मिळाली · अधिकारी तपासत आहेत",
+    assigned: "पथकाकडे सोपवली आहे",
+    in_progress: "काम सुरू झाले आहे",
+    awaiting_verification: "काम पूर्ण झाले सांगितले आहे · कृपया तपासून पहा",
+    resolved: "समस्या सुटली आणि तुम्ही खात्री केली",
+    disputed: "काम अजून झाले नाही असे तुम्ही सांगितले",
+    under_review: "वरिष्ठ अधिकाऱ्याकडे पाठवली आहे",
+    reopened: "पुढील कामासाठी पुन्हा सुरू केली",
+  },
+  hi: {
+    pending: "मिल गई · कोई जांच कर रहा है",
+    assigned: "टीम को सौंपी गई है",
+    in_progress: "काम शुरू हो गया है",
+    awaiting_verification: "काम पूरा बताया गया · कृपया जांचें कि ठीक हुआ या नहीं",
+    resolved: "ठीक हो गया और आपने पुष्टि की",
+    disputed: "आपने बताया कि समस्या अभी ठीक नहीं हुई",
+    under_review: "उच्च अधिकारी को भेजी गई है",
+    reopened: "अतिरिक्त काम के लिए फिर खोली गई",
+  },
+  hg: {
+    pending: "Mil gayi · Koi check kar raha hai",
+    assigned: "Team ko assign ho gayi hai",
+    in_progress: "Kaam shuru ho gaya hai",
+    awaiting_verification: "Kaam poora bataya hai · Please check karein ki fix hua ya nahi",
+    resolved: "Fix ho gaya aur aapne confirm kiya",
+    disputed: "Aapne bataya ki abhi fix nahi hua",
+    under_review: "Higher officer ko bheji gayi hai",
+    reopened: "Dobara kaam ke liye kholi gayi hai",
+  },
+};
+
+export const VOICE_ASSISTANT_COPY: Record<
+  Language,
+  {
+    speakPrompt: string;
+    listeningNow: string;
+    replayBtn: string;
+    retryBtn: string;
+    readBackQuestion: string;
+    yesSubmit: string;
+    noSpeakAgain: string;
+    voiceCommandHint: string;
+    unclearSpeech: string;
+    categoryIntro: string;
+    categoryExplanations: Record<Category, string>;
+    reviewListen: string;
+    confirmAndSubmit: string;
+    changeLocation: string;
+    changePhoto: string;
+  }
+> = {
+  en: {
+    speakPrompt: "Speak here",
+    listeningNow: "Microphone is listening…",
+    replayBtn: "Listen to what I said",
+    retryBtn: "Speak again",
+    readBackQuestion: "Is this what you wanted to report?",
+    yesSubmit: "Yes, this is right",
+    noSpeakAgain: "No, speak again",
+    voiceCommandHint: "You can also say: 'Yes', 'No', 'Repeat', or 'Start again'.",
+    unclearSpeech: "I did not catch that clearly. Please speak again slowly.",
+    categoryIntro: "Tap a picture to pick the problem, or tap Listen to hear what it means.",
+    categoryExplanations: {
+      pothole: "Is the road damaged or is there a hole in the road? Select Potholes and roads.",
+      garbage: "Is garbage piled up or not picked up in your street? Select Garbage.",
+      water: "Is a water pipe leaking or is drinking water wasted? Select Water leakage.",
+      drainage: "Is a drain blocked or dirty water overflowing? Select Drainage.",
+      streetlight: "Is a street light off or broken at night? Select Streetlight.",
+      other: "Is it another local problem in your area? Select Other problem.",
+    },
+    reviewListen: "Listen to full summary",
+    confirmAndSubmit: "Confirm and Submit",
+    changeLocation: "Change Location",
+    changePhoto: "Change Photo",
+  },
+  mr: {
+    speakPrompt: "बोलकर सांगा / येथे बोला",
+    listeningNow: "मायक्रोफोन ऐकत आहे…",
+    replayBtn: "मी काय बोललो ते ऐका",
+    retryBtn: "पुन्हा बोला",
+    readBackQuestion: "तुम्हाला हीच तक्रार नोंदवायची आहे का?",
+    yesSubmit: "हो, हे बरोबर आहे",
+    noSpeakAgain: "नाही, पुन्हा बोला",
+    voiceCommandHint: "तुम्ही असेही म्हणू शकता: 'हो', 'नाही', 'पुन्हा सांगा'.",
+    unclearSpeech: "आवाज स्पष्ट आला नाही. कृपया पुन्हा हळू बोला.",
+    categoryIntro: "समस्येचे चित्र निवडा किंवा ऐकण्यासाठी 'ऐका' बटण दाबा.",
+    categoryExplanations: {
+      pothole: "रस्त्यावर खड्डा आहे किंवा रस्ता तुटला आहे का? 'खड्डे व रस्ते' निवडा.",
+      garbage: "गल्लीत कचरा साचला आहे किंवा उचलला नाही का? 'कचरा' निवडा.",
+      water: "पाण्याचा पाइप फुटला आहे किंवा पाणी गळत आहे का? 'पाणी गळती' निवडा.",
+      drainage: "गटार तुंबले आहे किंवा सांडपाणी साचले आहे का? 'गटार' निवडा.",
+      streetlight: "रात्री रस्त्याचा दिवा बंद आहे का? 'स्ट्रीट लाइट' निवडा.",
+      other: "परिसरातील इतर कोणतीही समस्या असल्यास 'इतर समस्या' निवडा.",
+    },
+    reviewListen: "पूर्ण तक्रार ऐका",
+    confirmAndSubmit: "खात्री करा आणि पाठवा",
+    changeLocation: "ठिकाण बदला",
+    changePhoto: "फोटो बदला",
+  },
+  hi: {
+    speakPrompt: "बोलकर बताइए",
+    listeningNow: "माइक्रोफ़ोन सुन रहा है…",
+    replayBtn: "मैंने क्या बोला वह सुनें",
+    retryBtn: "दोबारा बोलें",
+    readBackQuestion: "क्या आप यही शिकायत दर्ज करना चाहते हैं?",
+    yesSubmit: "हाँ, यह सही है",
+    noSpeakAgain: "नहीं, दोबारा बोलें",
+    voiceCommandHint: "आप बोल भी सकते हैं: 'हाँ', 'नहीं', 'दोहराएं', या 'फिर से शुरू करें'.",
+    unclearSpeech: "आवाज़ साफ़ नहीं सुनाई दी। कृपया धीरे से दोबारा बोलें।",
+    categoryIntro: "समस्या का चित्र चुनें, या सुनने के लिए 'सुनें' बटन दबाएं।",
+    categoryExplanations: {
+      pothole: "क्या सड़क टूटी है या सड़क पर गड्ढा है? 'गड्ढे व सड़कें' चुनें।",
+      garbage: "क्या गली में कूड़ा जमा है या उठाया नहीं गया? 'कूड़ा' चुनें।",
+      water: "क्या पानी की पाइप लीक हो रही है? 'पानी लीक' चुनें।",
+      drainage: "क्या नाली जाम है या गंदा पानी बह रहा है? 'नाली / सीवर' चुनें।",
+      streetlight: "क्या रात में स्ट्रीट लाइट बंद या खराब है? 'स्ट्रीट लाइट' चुनें।",
+      other: "क्या आपके क्षेत्र में कोई और समस्या है? 'अन्य समस्या' चुनें।",
+    },
+    reviewListen: "पूरी शिकायत सुनें",
+    confirmAndSubmit: "पुष्टि करें और भेजें",
+    changeLocation: "स्थान बदलें",
+    changePhoto: "फ़ोटो बदलें",
+  },
+  hg: {
+    speakPrompt: "Bolkar batayein / Speak here",
+    listeningNow: "Mic sun raha hai…",
+    replayBtn: "Maine kya bola suno",
+    retryBtn: "Dobara bolo",
+    readBackQuestion: "Kya aap yahi complaint bhejna chahte hain?",
+    yesSubmit: "Haan, yeh sahi hai",
+    noSpeakAgain: "Nahi, dobara bolo",
+    voiceCommandHint: "Aap bol bhi sakte hain: 'Haan', 'Nahi', 'Repeat', ya 'Start again'.",
+    unclearSpeech: "Aawaz clear nahi aayi. Please aaram se dobara bolein.",
+    categoryIntro: "Problem ka icon chuno, ya samajhne ke liye Listen dabao.",
+    categoryExplanations: {
+      pothole: "Kya road toot gaya hai ya khadda hai? Khadda & Road chuno.",
+      garbage: "Kya gali mein kachra jama hai? Kachra / Garbage chuno.",
+      water: "Kya paani ki pipe leak ho rahi hai? Paani Leak chuno.",
+      drainage: "Kya naali ya gutter jaam hai? Gutter / Naali chuno.",
+      streetlight: "Kya raat ko streetlight band hai? Streetlight chuno.",
+      other: "Koi aur civic problem hai toh Other chuno.",
+    },
+    reviewListen: "Poori summary suno",
+    confirmAndSubmit: "Confirm & Submit",
+    changeLocation: "Location badlo",
+    changePhoto: "Photo badlo",
+  },
 };

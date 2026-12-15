@@ -19,8 +19,14 @@ export interface ImageMetadataSummary {
   softwareTag: string | null;
 }
 
+export type AiEvidenceLabel =
+  | "Evidence appears relevant"
+  | "Evidence needs review"
+  | "Evidence appears suspicious";
+
 export interface EvidenceVerificationResult {
   outcome: EvidenceOutcome;
+  aiAssessmentLabel: AiEvidenceLabel;
   confidence: "high" | "medium" | "low";
   warnings: string[];
   photoMetadata: {
@@ -234,8 +240,16 @@ export function verifyComplaintEvidence(
     confidence = "medium";
   }
 
+  const aiAssessmentLabel: AiEvidenceLabel =
+    outcome === "Conflicting evidence" || warnings.some((w) => w.includes("editing software") || w.includes("exact same SHA-256"))
+      ? "Evidence appears suspicious"
+      : outcome === "Evidence appears consistent"
+        ? "Evidence appears relevant"
+        : "Evidence needs review";
+
   return {
     outcome,
+    aiAssessmentLabel,
     confidence,
     warnings,
     photoMetadata: {
@@ -247,6 +261,6 @@ export function verifyComplaintEvidence(
     gpsDistanceMeters,
     timestampConsistent,
     limitations:
-      "Deterministic fallback: checks SHA-256 reuse, JPEG EXIF/software markers, byte-histogram similarity, and timestamps. Browser Canvas compression strips EXIF, and no external CV API is required.",
+      "Deterministic fallback: checks SHA-256 reuse, JPEG EXIF/software markers, byte-histogram similarity, and timestamps. Never claims certainty from low confidence alone; human review is always permitted.",
   };
 }

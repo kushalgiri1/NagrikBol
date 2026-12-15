@@ -54,6 +54,91 @@ export interface ComplaintHistoryEntry {
 export const URGENCIES = ["low", "medium", "high"] as const;
 export type Urgency = (typeof URGENCIES)[number];
 
+export const PRIORITY_LEVELS = [
+  "Normal",
+  "Medium",
+  "High",
+  "Urgent",
+  "Critical",
+] as const;
+export type PriorityLevel = (typeof PRIORITY_LEVELS)[number];
+
+export type AssignmentStatus =
+  | "unassigned"
+  | "assigned"
+  | "accepted"
+  | "rejected"
+  | "in_progress"
+  | "info_requested"
+  | "evidence_submitted"
+  | "transferred";
+
+export interface Department {
+  id: string;
+  name: string;
+  category: Category;
+  org_id: string;
+  supervisor_id: string | null;
+  supervisor_name: string | null;
+  created_at: string;
+}
+
+export interface ComplaintAssignment {
+  id: number;
+  complaint_id: string;
+  org_id: string | null;
+  org_name: string;
+  department_id: string | null;
+  department_name: string | null;
+  team_or_officer_id: string | null;
+  team_or_officer_name: string | null;
+  assigned_by_id: string;
+  assigned_by_name: string;
+  assigned_by_role: string;
+  status: AssignmentStatus;
+  expected_completion_at: string | null;
+  notes: string | null;
+  rejection_reason: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EscalationRecord {
+  id: number;
+  complaint_id: string;
+  level: number;
+  from_authority: string | null;
+  escalated_to: string;
+  reason: string;
+  trigger_type: string;
+  next_action_required: string | null;
+  deadline_at: string | null;
+  requested_by: string | null;
+  created_at: string;
+}
+
+export interface PolicyConfig {
+  normal_max: number;
+  medium_max: number;
+  high_max: number;
+  cluster_radius_meters: number;
+  cluster_window_days: number;
+  ward_response_hours: number;
+  supervisor_response_hours: number;
+  updated_by: string | null;
+  updated_at: string;
+}
+
+export interface NotificationItem {
+  id: number;
+  recipient_id: string;
+  complaint_id: string;
+  event_type: string;
+  message: string;
+  is_read: number;
+  created_at: string;
+}
+
 export type FieldKey =
   | "category"
   | "description"
@@ -105,6 +190,26 @@ export interface Complaint {
   escalated_at: string | null;
   evidence_outcome: string | null;
   citizen_email: string | null;
+  priority_level?: PriorityLevel;
+  priority_override_reason?: string | null;
+  priority_overridden_by?: string | null;
+  department_id?: string | null;
+  department_name?: string | null;
+  assigned_team?: string | null;
+  expected_completion_at?: string | null;
+  acknowledged_at?: string | null;
+  escalation_level?: number;
+  current_authority_level?: string | null;
+  previous_authority?: string | null;
+  escalation_reason?: string | null;
+  next_action_required?: string | null;
+  unique_citizen_count?: number;
+  cluster_id?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  safety_risk?: boolean;
+  assignment_status?: AssignmentStatus;
+  rejection_reason?: string | null;
   history: ComplaintHistoryEntry[];
   created_at: string;
   updated_at: string;
@@ -119,4 +224,8 @@ export interface ComplaintInput {
   urgency: Urgency;
   photos: string[];
   citizen_email?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  safety_risk?: boolean;
+  ward?: string | null;
 }

@@ -1,23 +1,24 @@
 import {
-  addNotification,
-  createEscalationIfMissing,
+  escalateComplaint,
+  getPolicyConfig,
   listComplaints,
-  listEscalations,
-  recordAuditLog,
+  listEscalationsFull,
 } from "./db";
+import type { EscalationRecord } from "./types";
 
 export interface EscalationRunResult {
   checked: number;
   newlyEscalated: number;
-  escalations: ReturnType<typeof listEscalations>;
+  escalations: EscalationRecord[];
 }
 
 /**
- * Evaluates SLA deadlines for open complaints and creates idempotent escalation records.
- * Repeated runs will never create duplicate escalation events for the same (complaint_id, level).
+ * Evaluates unacknowledged response windows and SLA deadlines for open complaints
+ * and creates idempotent escalation records while preserving history.
  */
 export function runEscalationCheck(nowMs = Date.now()): EscalationRunResult {
   const complaints = listComplaints();
+  const config = getPolicyConfig();
   let newlyEscalated = 0;
 
   for (const c of complaints) {
@@ -26,68 +27,73 @@ export function runEscalationCheck(nowMs = Date.now()): EscalationRunResult {
       c.status === "assigned" ||
       c.status === "in_progress" ||
       c.status === "reopened" ||
-      c.status === "disputed";
-    if (!isOpen || !c.deadline_at) continue;
+      c.status === "disputed" ||
+      c.status === "under_review";
+    if (!isOpen) continue;
 
+    // 1. Check unacknowledged complaint past ward_response_hours
+    if (!c.acknowledged_at && c.status === "pending") {
+      const createdMs = new Date(c.created_at).getTime();
+      const hoursWaiting = (nowMs - createdMs) / 3_600_000;
+      if (hoursWaiting >= config.ward_response_hours && (c.escalation_level ?? 0) < 1) {
+        const res = escalateComplaint({
+          complaintId: c.id,
+          targetLevel: 1,
+          escalatedTo: "Level 3 · Department Supervisor",
+          reason: `Unacknowledged for ${Math.round(hoursWaiting)}h (response window: ${config.ward_response_hours}h).`,
+          triggerType: "unacknowledged",
+          requestedBy: "Escalation Engine",
+          requestedByRole: "system",
+          nextActionRequired: "Supervisor to review & assign department/team",
+          deadlineHours: config.supervisor_response_hours,
+        });
+        if (res.escalated) newlyEscalated += 1;
+      }
+    }
+
+    // 2. Check SLA deadline missed
+    if (!c.deadline_at) continue;
     const deadlineMs = new Date(c.deadline_at).getTime();
     if (Number.isNaN(deadlineMs) || nowMs <= deadlineMs) continue;
 
     const overdueHours = Math.round(((nowMs - deadlineMs) / 3_600_000) * 10) / 10;
 
-    // Level 1: Past SLA deadline -> escalate to Supervisor
-    const createdL1 = createEscalationIfMissing({
-      complaintId: c.id,
-      level: 1,
-      escalatedTo: "Ward Supervisor",
-      reason: `Complaint ${c.id} passed SLA deadline by ${overdueHours}h.`,
-    });
-    if (createdL1) {
-      newlyEscalated += 1;
-      addNotification({
-        recipientId: "supervisor",
+    // Level 1: Past SLA deadline -> escalate to Department Supervisor
+    if ((c.escalation_level ?? 0) < 1) {
+      const resL1 = escalateComplaint({
         complaintId: c.id,
-        eventType: "complaint_escalated",
-        message: `Escalation L1: ${c.id} (${c.category}) is overdue by ${overdueHours}h.`,
+        targetLevel: 1,
+        escalatedTo: "Level 3 · Department Supervisor",
+        reason: `Complaint ${c.id} passed deadline by ${overdueHours}h.`,
+        triggerType: "sla_missed",
+        requestedBy: "Escalation Engine",
+        requestedByRole: "system",
+        nextActionRequired: "Supervisor intervention & deadline revision required",
+        deadlineHours: config.supervisor_response_hours,
       });
-      recordAuditLog({
-        actor: "Escalation Engine",
-        role: "system",
-        action: "escalation_level_1",
-        targetId: c.id,
-        details: `Overdue by ${overdueHours}h`,
-      });
+      if (resL1.escalated) newlyEscalated += 1;
     }
 
-    // Level 2: >48h overdue -> escalate to Accountability Review
-    if (overdueHours >= 48) {
-      const createdL2 = createEscalationIfMissing({
+    // Level 2: > supervisor_response_hours overdue -> escalate to Municipal Administrator
+    if (overdueHours >= config.supervisor_response_hours && (c.escalation_level ?? 0) < 2) {
+      const resL2 = escalateComplaint({
         complaintId: c.id,
-        level: 2,
-        escalatedTo: "Accountability Review Board",
-        reason: `Complaint ${c.id} remains unresolved ${overdueHours}h past SLA deadline.`,
+        targetLevel: 2,
+        escalatedTo: "Level 4 · Municipal Administrator",
+        reason: `Complaint ${c.id} remains unresolved ${overdueHours}h past deadline.`,
+        triggerType: "sla_missed",
+        requestedBy: "Escalation Engine",
+        requestedByRole: "system",
+        nextActionRequired: "Municipal Administrator reassignment or urgent intervention required",
+        deadlineHours: 24,
       });
-      if (createdL2) {
-        newlyEscalated += 1;
-        addNotification({
-          recipientId: "admin",
-          complaintId: c.id,
-          eventType: "complaint_escalated",
-          message: `Escalation L2: ${c.id} entered accountability review (${overdueHours}h overdue).`,
-        });
-        recordAuditLog({
-          actor: "Escalation Engine",
-          role: "system",
-          action: "escalation_level_2",
-          targetId: c.id,
-          details: `Overdue by ${overdueHours}h`,
-        });
-      }
+      if (resL2.escalated) newlyEscalated += 1;
     }
   }
 
   return {
     checked: complaints.length,
     newlyEscalated,
-    escalations: listEscalations(),
+    escalations: listEscalationsFull(),
   };
 }

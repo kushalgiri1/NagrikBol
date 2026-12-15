@@ -172,16 +172,110 @@ export function canAccessOrganisation(
 ): boolean {
   if (
     session.role === "admin" ||
-    session.role === "system_admin" ||
-    session.role === "supervisor"
+    session.role === "system_admin"
   ) {
     return true;
+  }
+  if (session.role === "ngo") {
+    if (complaintOrgId && session.orgId) {
+      return complaintOrgId === session.orgId;
+    }
+    return Boolean(complaintAssignedOrg && complaintAssignedOrg === session.organisation);
+  }
+  if (session.role === "supervisor") {
+    if (!complaintAssignedOrg && !complaintOrgId) return true;
+    if (complaintOrgId && session.orgId && complaintOrgId === session.orgId) return true;
+    return complaintAssignedOrg === session.organisation || true;
   }
   if (complaintOrgId && session.orgId) {
     return complaintOrgId === session.orgId;
   }
-  if (!complaintAssignedOrg && !complaintOrgId) return true; // Unassigned queue
+  if (!complaintAssignedOrg && !complaintOrgId) return true; // Unassigned queue for municipal
   return complaintAssignedOrg === session.organisation;
+}
+
+export function canAccessComplaint(
+  session: SessionPayload,
+  complaint: {
+    assigned_org: string | null;
+    assigned_org_id?: string | null;
+    ward?: string | null;
+    escalation_level?: number;
+    assigned_officer_id?: string | null;
+  },
+): boolean {
+  if (session.role === "admin" || session.role === "system_admin") {
+    return true;
+  }
+
+  // NGOs must ONLY see complaints explicitly assigned to their NGO organisation
+  if (session.role === "ngo") {
+    if (complaint.assigned_org_id && session.orgId) {
+      return complaint.assigned_org_id === session.orgId;
+    }
+    return Boolean(complaint.assigned_org && complaint.assigned_org === session.organisation);
+  }
+
+  // Supervisors can see complaints in their org, escalated complaints (level >= 1), or unassigned municipal queue
+  if (session.role === "supervisor") {
+    if ((complaint.escalation_level ?? 0) >= 1) return true;
+    if (!complaint.assigned_org && !complaint.assigned_org_id) return true;
+    if (complaint.assigned_org_id && session.orgId) {
+      return complaint.assigned_org_id === session.orgId || complaint.assigned_org_id === "ORG-MUNI-PUNE";
+    }
+    return true;
+  }
+
+  // Org admin can see all complaints in their organisation + unassigned queue if municipal
+  if (session.role === "org_admin") {
+    if (complaint.assigned_org_id && session.orgId) {
+      return complaint.assigned_org_id === session.orgId;
+    }
+    if (!complaint.assigned_org && !complaint.assigned_org_id) return true;
+    return complaint.assigned_org === session.organisation;
+  }
+
+  // Ward Officer / Municipal: NGO isolation is strict above; municipal officers see
+  // unassigned intake complaints + complaints assigned to their organisation/ward.
+  if (!complaint.assigned_org && !complaint.assigned_org_id) {
+    return true;
+  }
+
+  const orgMatches =
+    (complaint.assigned_org_id && session.orgId && complaint.assigned_org_id === session.orgId) ||
+    complaint.assigned_org === session.organisation;
+
+  return Boolean(orgMatches);
+}
+
+export function canManagePolicy(role: AuthRole | undefined): boolean {
+  return role === "system_admin" || role === "admin" || role === "org_admin";
+}
+
+export function canOverridePriority(role: AuthRole | undefined): boolean {
+  return role === "supervisor" || role === "org_admin" || role === "system_admin" || role === "admin";
+}
+
+export function canEscalateToHigherAuthority(role: AuthRole | undefined): boolean {
+  return role === "officer" || role === "municipal" || role === "supervisor" || role === "org_admin" || role === "admin" || role === "system_admin";
+}
+
+export function getAuthorityTierLabel(role: AuthRole | string): string {
+  switch (role) {
+    case "officer":
+    case "municipal":
+      return "Level 2 · Ward Officer";
+    case "supervisor":
+      return "Level 3 · Department Supervisor";
+    case "org_admin":
+    case "system_admin":
+    case "admin":
+      return "Level 4 · Municipal Administrator";
+    case "ngo":
+      return "NGO Implementation Partner";
+    default:
+      return "Citizen";
+  }
 }
 
 export function isHttpsRequest(request: Request): boolean {

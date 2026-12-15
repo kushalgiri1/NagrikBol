@@ -1,6 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { cookies } from "next/headers";
-import { getComplaint, recordAuditLog, submitCitizenVerification } from "@/lib/db";
+import {
+  escalateComplaint,
+  getComplaint,
+  getPolicyConfig,
+  recordAuditLog,
+  submitCitizenVerification,
+} from "@/lib/db";
 import { sendComplaintLifecycleEmail } from "@/lib/email";
 import { verifyComplaintEvidence } from "@/lib/evidence";
 import {
@@ -93,7 +99,28 @@ export async function POST(
     photo,
   });
 
-  const evidence = updated ? verifyComplaintEvidence(updated) : null;
+  // Automatically escalate to the next higher authority when a citizen disputes completion
+  let finalComplaint = updated;
+  if (updated && decision !== "verified") {
+    const config = getPolicyConfig();
+    const targetLevel = Math.min(2, (updated.escalation_level ?? 0) + 1);
+    const escalatedTo =
+      targetLevel >= 2 ? "Level 4 · Municipal Administrator" : "Level 3 · Department Supervisor";
+    const esc = escalateComplaint({
+      complaintId: id,
+      targetLevel,
+      escalatedTo,
+      reason: `Citizen disputed completion: ${note}`,
+      triggerType: "disputed",
+      requestedBy: "Citizen",
+      requestedByRole: "citizen",
+      nextActionRequired: `${escalatedTo} to compare citizen and team evidence`,
+      deadlineHours: config.supervisor_response_hours,
+    });
+    if (esc.complaint) finalComplaint = esc.complaint;
+  }
+
+  const evidence = finalComplaint ? verifyComplaintEvidence(finalComplaint) : null;
 
   recordAuditLog({
     actor: citizenId,
@@ -103,12 +130,12 @@ export async function POST(
     details: evidence ? `Evidence outcome: ${evidence.outcome}` : undefined,
   });
 
-  const emailDelivery = updated
+  const emailDelivery = finalComplaint
     ? await sendComplaintLifecycleEmail(
-        updated,
+        finalComplaint,
         decision === "verified" ? "complaint_verified" : "citizen_disputed",
       )
     : null;
 
-  return NextResponse.json({ complaint: updated, evidence, emailDelivery });
+  return NextResponse.json({ complaint: finalComplaint, evidence, emailDelivery });
 }

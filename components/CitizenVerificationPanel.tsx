@@ -1,9 +1,34 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { CameraIcon, CheckIcon, CloseIcon, ShieldIcon } from "@/components/Icons";
-import type { Status, VerificationStatus } from "@/lib/types";
+import { useRef, useState } from "react";
+import { CameraIcon, CheckIcon, CloseIcon, MicIcon, ShieldIcon, VolumeIcon } from "@/components/Icons";
+import { useLanguage } from "@/components/LanguageProvider";
+import { ReadAloudButton } from "@/components/ReadAloudButton";
+import type { Language, Status, VerificationStatus } from "@/lib/types";
+
+const LOCALES: Record<Language, string> = {
+  mr: "mr-IN",
+  hi: "hi-IN",
+  hg: "hi-IN",
+  en: "en-IN",
+};
+
+type SpeechRec = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((e: { results: { length: number; [i: number]: { isFinal: boolean; 0: { transcript: string } } } }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+
+type SpeechWindow = Window & {
+  SpeechRecognition?: new () => SpeechRec;
+  webkitSpeechRecognition?: new () => SpeechRec;
+};
 
 function compressPhoto(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -46,17 +71,76 @@ export function CitizenVerificationPanel({
   resolutionNote: string | null;
 }) {
   const router = useRouter();
-  const [decisionMode, setDecisionMode] = useState<
-    "disputed" | "partially_resolved" | "evidence_mismatch" | null
-  >(null);
+  const { lang } = useLanguage();
+  const [notFixedOpen, setNotFixedOpen] = useState(false);
   const [note, setNote] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
+  const [listening, setListening] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [doneMsg, setDoneMsg] = useState<string | null>(null);
+  const recRef = useRef<SpeechRec | null>(null);
 
   if (status !== "awaiting_verification" && verificationStatus !== "pending") {
     return null;
+  }
+
+  function speakPhrase(text: string) {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = LOCALES[lang];
+    u.rate = 0.94;
+    window.speechSynthesis.speak(u);
+  }
+
+  function toggleVoiceDispute() {
+    if (listening) {
+      recRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    setError(null);
+    const sw = window as SpeechWindow;
+    const Ctor = sw.SpeechRecognition || sw.webkitSpeechRecognition;
+    if (!Ctor) {
+      setError("Voice input is not supported in this browser. Please type your reason below.");
+      return;
+    }
+    try {
+      const rec = new Ctor();
+      rec.lang = LOCALES[lang];
+      rec.continuous = true;
+      rec.interimResults = true;
+      let transcript = note.trim() ? `${note.trim()} ` : "";
+      rec.onresult = (e) => {
+        let fin = "";
+        let interim = "";
+        for (let i = 0; i < e.results.length; i += 1) {
+          const r = e.results[i];
+          if (r.isFinal) fin += `${r[0].transcript} `;
+          else interim += r[0].transcript;
+        }
+        transcript = `${fin}${interim}`.replace(/\s+/g, " ").trim();
+        setNote(transcript);
+      };
+      rec.onerror = () => {
+        setListening(false);
+        setError("Could not hear clearly. Please speak again or type below.");
+      };
+      rec.onend = () => {
+        setListening(false);
+        if (transcript.trim().length >= 4) {
+          speakPhrase(`${transcript}. If this is correct, tap Send to Higher Officer.`);
+        }
+      };
+      recRef.current = rec;
+      setListening(true);
+      rec.start();
+    } catch {
+      setListening(false);
+      setError("Could not start microphone.");
+    }
   }
 
   async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -71,11 +155,9 @@ export function CitizenVerificationPanel({
     }
   }
 
-  async function submitDecision(
-    decision: "verified" | "partially_resolved" | "evidence_mismatch" | "disputed",
-  ) {
-    if (decision !== "verified" && note.trim().length < 4) {
-      setError("Please describe why the issue is unresolved, partial, or mismatched.");
+  async function submitDecision(decision: "verified" | "disputed") {
+    if (decision === "disputed" && note.trim().length < 4) {
+      setError("Please speak or write what is still not fixed.");
       return;
     }
     setSubmitting(true);
@@ -94,8 +176,8 @@ export function CitizenVerificationPanel({
       if (!response.ok) throw new Error(data.error || "Could not submit verification.");
       setDoneMsg(
         decision === "verified"
-          ? "Thank you! Complaint closed as Citizen Verified."
-          : "Dispute recorded. The complaint has been flagged for review.",
+          ? "Thank you! You confirmed the problem is fixed."
+          : "Your report has been sent to a higher officer for action.",
       );
       router.refresh();
     } catch (err) {
@@ -106,30 +188,32 @@ export function CitizenVerificationPanel({
   }
 
   return (
-    <section className="card border-2 border-orange-300 bg-orange-50/40 p-5 sm:p-6">
+    <section className="card border-2 border-[#F3CFA6] bg-[#FEF3E6]/60 p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="pill inline-flex items-center gap-1.5 bg-orange-600 px-3 py-1 text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-white">
+        <span className="inline-flex items-center gap-1.5 rounded-md bg-[#9C4E12] px-3 py-1 text-xs font-semibold text-white">
           <ShieldIcon className="h-3.5 w-3.5" />
-          Citizen Verification Required
+          Please check if it is fixed
         </span>
-        <span className="text-xs font-medium text-orange-900">
-          Silence is never treated as approval
-        </span>
+        <ReadAloudButton
+          text={`The team says the work is finished${resolutionNote ? `: ${resolutionNote}` : ""}. Please check if the problem is fixed. Tap Yes it is fixed, or No it is still not fixed.`}
+          lang={lang}
+          label="Listen"
+        />
       </div>
 
-      <h2 className="mt-3 text-lg font-semibold text-ink">
-        Is this issue actually fixed?
+      <h2 className="mt-3 font-display text-lg font-bold text-navy">
+        The team says the work is finished. Is it actually fixed?
       </h2>
-      <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-        The assigned authority marked this complaint as resolved
-        {resolutionNote ? `: "${resolutionNote}"` : "."} Please confirm whether the problem is
-        fixed at your location.
-      </p>
+      {resolutionNote && (
+        <p className="mt-1 text-sm text-ink-soft">
+          Team note: &ldquo;{resolutionNote}&rdquo;
+        </p>
+      )}
 
       {authorityPhotos.length > 0 && (
         <div className="mt-4">
           <p className="text-xs font-semibold uppercase tracking-[0.12em] text-ink-faint">
-            Authority completion photo(s)
+            Completion photo(s) from team
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             {authorityPhotos.map((src, idx) => (
@@ -137,131 +221,113 @@ export function CitizenVerificationPanel({
               <img
                 key={idx}
                 src={src}
-                alt={`Authority completion ${idx + 1}`}
-                className="h-24 w-24 rounded-xl border border-hairline object-cover"
+                alt={`Team completion ${idx + 1}`}
+                className="h-24 w-24 rounded-lg border border-hairline object-cover"
               />
             ))}
           </div>
         </div>
       )}
 
-      <div className="mt-4">
-        <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-hairline bg-paper px-3.5 py-2 text-xs font-semibold text-ink transition hover:border-plum">
-          <CameraIcon className="h-4 w-4 text-plum" />
-          {photo ? "Change verification photo" : "Upload verification photo (optional)"}
-          <input type="file" accept="image/*" className="sr-only" onChange={handleFile} />
-        </label>
-        {photo && (
-          <div className="relative mt-2 inline-block">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={photo}
-              alt="Citizen verification"
-              className="h-20 w-20 rounded-xl border border-hairline object-cover"
-            />
-            <button
-              type="button"
-              onClick={() => setPhoto(null)}
-              aria-label="Remove verification photo"
-              className="absolute -right-1.5 -top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-ink text-white"
-            >
-              <CloseIcon className="h-3 w-3" />
-            </button>
+      {doneMsg ? (
+        <div className="mt-4 rounded-xl border border-teal/30 bg-teal-soft p-4 text-sm font-semibold text-navy">
+          {doneMsg}
+        </div>
+      ) : !notFixedOpen ? (
+        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => void submitDecision("verified")}
+            className="btn-primary py-3.5 text-sm"
+          >
+            <CheckIcon className="h-5 w-5" />
+            <span>Yes, it is fixed</span>
+          </button>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => setNotFixedOpen(true)}
+            className="flex items-center justify-center gap-2 rounded-lg border-2 border-[#B83A3A] bg-paper py-3.5 text-sm font-semibold text-[#B83A3A] transition hover:bg-[#FBEAEA]"
+          >
+            <CloseIcon className="h-5 w-5" />
+            <span>No, it is still not fixed</span>
+          </button>
+        </div>
+      ) : (
+        <div className="mt-5 space-y-4 rounded-xl border border-hairline bg-paper p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-navy">
+              Tell us what is still wrong (by voice or text)
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleVoiceDispute}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white ${
+                  listening ? "bg-[#B83A3A]" : "bg-teal hover:bg-teal-deep"
+                }`}
+              >
+                <MicIcon className="h-4 w-4" />
+                <span>{listening ? "Stop speaking" : "Speak reason"}</span>
+              </button>
+              {note.trim().length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => speakPhrase(note)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-hairline px-3 py-2 text-xs font-semibold text-navy"
+                >
+                  <VolumeIcon className="h-3.5 w-3.5 text-teal" />
+                  <span>Listen</span>
+                </button>
+              )}
+            </div>
           </div>
-        )}
-      </div>
 
-      {decisionMode && (
-        <div className="mt-4">
-          <label htmlFor="dispute-note" className="text-xs font-semibold text-ink">
-            {decisionMode === "partially_resolved"
-              ? "What part is still unfinished?"
-              : decisionMode === "evidence_mismatch"
-                ? "Why does the uploaded photo not match your issue?"
-                : "What is still unresolved?"}
-          </label>
           <textarea
-            id="dispute-note"
+            rows={3}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            rows={3}
-            placeholder="Describe what you observed on the ground..."
-            className="mt-1.5 w-full rounded-xl border border-rose-300 bg-paper p-3 text-sm text-ink focus:border-rose-500 focus:outline-none"
+            placeholder="Speak or write why the problem is still not fixed..."
+            className="w-full rounded-lg border border-hairline bg-cream/50 p-3 text-sm text-ink focus:border-teal focus:bg-paper focus:outline-none"
           />
-        </div>
-      )}
 
-      {error && (
-        <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
-          {error}
-        </p>
-      )}
-      {doneMsg && (
-        <p role="status" className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900">
-          {doneMsg}
-        </p>
-      )}
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-hairline bg-cream px-3.5 py-2 text-xs font-semibold text-navy hover:border-teal">
+              <CameraIcon className="h-4 w-4 text-teal" />
+              <span>{photo ? "Change photo" : "Add photo proof (optional)"}</span>
+              <input type="file" accept="image/*" className="hidden" onChange={handleFile} />
+            </label>
+            {photo && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={photo} alt="Dispute proof" className="h-12 w-12 rounded-lg object-cover" />
+            )}
+          </div>
 
-      <div className="mt-5 flex flex-wrap gap-2.5">
-        <button
-          type="button"
-          disabled={submitting}
-          onClick={() => void submitDecision("verified")}
-          className="inline-flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
-        >
-          <CheckIcon className="h-4 w-4" />
-          Yes, Resolved
-        </button>
+          {error && <p className="text-xs font-medium text-[#B83A3A]">{error}</p>}
 
-        {!decisionMode ? (
-          <>
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               disabled={submitting}
-              onClick={() => setDecisionMode("partially_resolved")}
-              className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-paper px-4 py-2.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-50 disabled:opacity-50"
+              onClick={() => void submitDecision("disputed")}
+              className="rounded-lg bg-[#B83A3A] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#9A2C2C] disabled:opacity-50"
             >
-              Partially Resolved
+              {submitting ? "Sending..." : "Send Dispute to Higher Officer"}
             </button>
             <button
               type="button"
-              disabled={submitting}
-              onClick={() => setDecisionMode("evidence_mismatch")}
-              className="inline-flex items-center gap-1.5 rounded-full border border-orange-300 bg-paper px-4 py-2.5 text-xs font-semibold text-orange-800 transition hover:bg-orange-50 disabled:opacity-50"
-            >
-              Evidence Does Not Match
-            </button>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => setDecisionMode("disputed")}
-              className="inline-flex items-center gap-1.5 rounded-full border border-rose-300 bg-paper px-4 py-2.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-50"
-            >
-              <CloseIcon className="h-3.5 w-3.5" />
-              No, Still Exists
-            </button>
-          </>
-        ) : (
-          <>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => void submitDecision(decisionMode)}
-              className="inline-flex items-center gap-2 rounded-full bg-rose-600 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:opacity-50"
-            >
-              Submit Feedback &amp; Reopen
-            </button>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => setDecisionMode(null)}
-              className="inline-flex items-center rounded-full border border-hairline bg-paper px-4 py-2.5 text-xs font-semibold text-ink-soft"
+              onClick={() => {
+                setNotFixedOpen(false);
+                setError(null);
+              }}
+              className="btn-secondary px-4 py-2.5 text-xs"
             >
               Cancel
             </button>
-          </>
-        )}
-      </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

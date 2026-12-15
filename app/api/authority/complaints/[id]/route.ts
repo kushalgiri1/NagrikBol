@@ -2,24 +2,65 @@ import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import {
   addNotification,
+  createAssignment,
+  escalateComplaint,
   getComplaint,
   isSessionActive,
+  listAssignments,
+  listEscalationsFull,
+  overrideComplaintPriority,
   recordAuditLog,
   updateAuthorityAction,
 } from "@/lib/db";
 import { sendComplaintLifecycleEmail } from "@/lib/email";
 import {
-  canAccessOrganisation,
+  canAccessComplaint,
+  canEscalateToHigherAuthority,
+  canOverridePriority,
   resolveAuthoritySessionFromCookies,
   saveUploadedImage,
   verifySameOrigin,
 } from "@/lib/security";
-import { STATUSES, type Status } from "@/lib/types";
+import {
+  PRIORITY_LEVELS,
+  STATUSES,
+  type AssignmentStatus,
+  type PriorityLevel,
+  type Status,
+} from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_AUTHORITY_PHOTO_BYTES = 3_000_000;
+
+export async function GET(
+  _request: NextRequest,
+  context: { params: Promise<{ id: string }> },
+) {
+  const store = await cookies();
+  const session = resolveAuthoritySessionFromCookies(store, isSessionActive);
+  if (!session) {
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
+  const { id } = await context.params;
+  const existing = getComplaint(id);
+  if (!existing) {
+    return NextResponse.json({ error: "Complaint not found." }, { status: 404 });
+  }
+  if (!canAccessComplaint(session, existing)) {
+    return NextResponse.json(
+      { error: "Forbidden: outside your ward, department, or organisation scope." },
+      { status: 403 },
+    );
+  }
+  const { citizen_id: _omitted, ...safeComplaint } = existing;
+  return NextResponse.json({
+    complaint: safeComplaint,
+    assignments: listAssignments(id),
+    escalations: listEscalationsFull(id),
+  });
+}
 
 export async function PATCH(
   request: NextRequest,
@@ -40,9 +81,9 @@ export async function PATCH(
   if (!existing) {
     return NextResponse.json({ error: "Complaint not found." }, { status: 404 });
   }
-  if (!canAccessOrganisation(session, existing.assigned_org, existing.assigned_org_id)) {
+  if (!canAccessComplaint(session, existing)) {
     return NextResponse.json(
-      { error: "Forbidden: complaint is assigned to another organisation." },
+      { error: "Forbidden: complaint is outside your ward, department, or organisation scope." },
       { status: 403 },
     );
   }
@@ -55,9 +96,189 @@ export async function PATCH(
   }
 
   const payload = (body ?? {}) as Record<string, unknown>;
+  const action = typeof payload.action === "string" ? payload.action : "status_update";
+
+  // 1. Priority override (Supervisor / Admin only)
+  if (action === "override_priority") {
+    if (!canOverridePriority(session.role)) {
+      return NextResponse.json(
+        { error: "Forbidden: only Supervisors or Administrators can override priority." },
+        { status: 403 },
+      );
+    }
+    const level = PRIORITY_LEVELS.includes(payload.priority_level as PriorityLevel)
+      ? (payload.priority_level as PriorityLevel)
+      : null;
+    const reason =
+      typeof payload.reason === "string" ? payload.reason.trim().slice(0, 400) : "";
+    if (!level || reason.length < 4) {
+      return NextResponse.json(
+        { error: "A valid priority level and reason (min 4 chars) are required." },
+        { status: 400 },
+      );
+    }
+    const updated = overrideComplaintPriority(id, level, reason, session.name, session.role);
+    if (!updated) return NextResponse.json({ error: "Complaint not found." }, { status: 404 });
+    const { citizen_id: _omitted, ...safeComplaint } = updated;
+    return NextResponse.json({ complaint: safeComplaint });
+  }
+
+  // 2. Escalation to higher authority
+  if (action === "escalate") {
+    if (!canEscalateToHigherAuthority(session.role)) {
+      return NextResponse.json(
+        { error: "Forbidden: your role cannot escalate complaints." },
+        { status: 403 },
+      );
+    }
+    const reason =
+      typeof payload.reason === "string" ? payload.reason.trim().slice(0, 500) : "";
+    if (reason.length < 5) {
+      return NextResponse.json(
+        { error: "Please provide a clear escalation reason (min 5 characters)." },
+        { status: 400 },
+      );
+    }
+    const nextLevel = Math.min(2, (existing.escalation_level ?? 0) + 1);
+    const escalatedTo =
+      nextLevel >= 2 ? "Level 4 · Municipal Administrator" : "Level 3 · Department Supervisor";
+    const res = escalateComplaint({
+      complaintId: id,
+      targetLevel: nextLevel,
+      escalatedTo,
+      reason,
+      triggerType: "manual_intervention",
+      requestedBy: session.name,
+      requestedByRole: session.role,
+      nextActionRequired: `${escalatedTo} review and action required`,
+      deadlineHours: 24,
+    });
+    if (!res.complaint) {
+      return NextResponse.json({ error: "Complaint not found." }, { status: 404 });
+    }
+    const { citizen_id: _omitted, ...safeComplaint } = res.complaint;
+    return NextResponse.json({ complaint: safeComplaint, escalated: res.escalated });
+  }
+
+  // 3. Structured Assignment Actions (assign, reassign, transfer, accept, reject, info_requested)
+  if (
+    action === "assign" ||
+    action === "reassign" ||
+    action === "transfer" ||
+    action === "accept" ||
+    action === "reject" ||
+    action === "info_requested"
+  ) {
+    const rejectionReason =
+      typeof payload.rejection_reason === "string"
+        ? payload.rejection_reason.trim().slice(0, 500)
+        : "";
+    if (action === "reject" && rejectionReason.length < 4) {
+      return NextResponse.json(
+        { error: "A reason is required when rejecting an assignment." },
+        { status: 400 },
+      );
+    }
+
+    const isSupervisorOrAdmin =
+      session.role === "supervisor" ||
+      session.role === "org_admin" ||
+      session.role === "system_admin" ||
+      session.role === "admin";
+    const isWardOrAbove =
+      isSupervisorOrAdmin || session.role === "officer" || session.role === "municipal";
+
+    // NGOs can only accept, reject, or assign to their own NGO field workers — never transfer to municipal or other orgs
+    const targetOrgId =
+      session.role === "ngo"
+        ? session.orgId
+        : isWardOrAbove && typeof payload.org_id === "string" && payload.org_id.trim()
+          ? payload.org_id.trim().slice(0, 60)
+          : existing.assigned_org_id || session.orgId;
+
+    const targetOrgName =
+      session.role === "ngo"
+        ? session.organisation
+        : isWardOrAbove && typeof payload.org_name === "string" && payload.org_name.trim()
+          ? payload.org_name.trim().slice(0, 120)
+          : existing.assigned_org || session.organisation;
+
+    const departmentId =
+      typeof payload.department_id === "string" ? payload.department_id.trim().slice(0, 60) : null;
+    const departmentName =
+      typeof payload.department_name === "string"
+        ? payload.department_name.trim().slice(0, 120)
+        : null;
+    const teamOrOfficerName =
+      typeof payload.team_or_officer_name === "string"
+        ? payload.team_or_officer_name.trim().slice(0, 120)
+        : null;
+    const teamOrOfficerId =
+      typeof payload.team_or_officer_id === "string"
+        ? payload.team_or_officer_id.trim().slice(0, 80)
+        : null;
+    const expectedCompletionAt =
+      typeof payload.expected_completion_at === "string" && payload.expected_completion_at.trim()
+        ? payload.expected_completion_at.trim().slice(0, 60)
+        : null;
+    const notes =
+      typeof payload.notes === "string" ? payload.notes.trim().slice(0, 800) : null;
+
+    const assignStatusMap: Record<string, AssignmentStatus> = {
+      assign: "assigned",
+      reassign: "assigned",
+      transfer: "transferred",
+      accept: "accepted",
+      reject: "rejected",
+      info_requested: "info_requested",
+    };
+
+    const updated = createAssignment({
+      complaintId: id,
+      orgId: targetOrgId,
+      orgName: targetOrgName,
+      departmentId,
+      departmentName,
+      teamOrOfficerId: teamOrOfficerId || (action === "accept" ? session.userId : null),
+      teamOrOfficerName: teamOrOfficerName || (action === "accept" ? session.name : null),
+      assignedById: session.userId,
+      assignedByName: session.name,
+      assignedByRole: session.role,
+      status: assignStatusMap[action],
+      expectedCompletionAt,
+      notes,
+      rejectionReason: rejectionReason || null,
+    });
+
+    if (!updated) return NextResponse.json({ error: "Complaint not found." }, { status: 404 });
+
+    recordAuditLog({
+      actor: session.name,
+      role: session.role,
+      action: `assignment_${action}`,
+      targetId: id,
+      details: `${targetOrgName}${departmentName ? ` · ${departmentName}` : ""}${teamOrOfficerName ? ` · ${teamOrOfficerName}` : ""}`,
+    });
+
+    const { citizen_id: _omitted, ...safeComplaint } = updated;
+    return NextResponse.json({
+      complaint: safeComplaint,
+      assignments: listAssignments(id),
+    });
+  }
+
+  // 4. Standard Status Update & Completion Evidence
   const status = STATUSES.includes(payload.status as Status)
     ? (payload.status as Status)
     : null;
+
+  // NGOs must not directly mark a government complaint as permanently "resolved"
+  if (session.role === "ngo" && status === "resolved") {
+    return NextResponse.json(
+      { error: "NGOs cannot close complaints directly; submit completion evidence for verification." },
+      { status: 403 },
+    );
+  }
 
   const note =
     typeof payload.note === "string" ? payload.note.trim().slice(0, 1200) : "";
@@ -67,19 +288,20 @@ export async function PATCH(
       : undefined;
   const isSupervisorOrAdmin =
     session.role === "supervisor" ||
+    session.role === "org_admin" ||
     session.role === "system_admin" ||
     session.role === "admin";
-  // Never trust browser-supplied org unless caller is supervisor/system_admin
+
   const assignedOrg =
     isSupervisorOrAdmin && typeof payload.assigned_org === "string" && payload.assigned_org.trim()
       ? payload.assigned_org.trim().slice(0, 120)
-      : session.organisation;
+      : existing.assigned_org || session.organisation;
   const assignedOrgId =
     isSupervisorOrAdmin &&
     typeof payload.assigned_org_id === "string" &&
     payload.assigned_org_id.trim()
       ? payload.assigned_org_id.trim().slice(0, 60)
-      : session.orgId;
+      : existing.assigned_org_id || session.orgId;
   const assignedOfficerId =
     typeof payload.assigned_officer_id === "string"
       ? payload.assigned_officer_id.trim().slice(0, 80)
