@@ -87,7 +87,21 @@ function getSecret(): string {
     }
   }
   if (!ephemeralSecret) {
-    ephemeralSecret = crypto.randomBytes(32).toString("hex");
+    if (process.env.NAGRIKBOL_DEMO_MODE !== "false") {
+      // In demo deployments without a writable filesystem or NAGRIKBOL_SESSION_SECRET,
+      // keep a consistent runtime secret across serverless routes so cookies verify.
+      const hostSeed =
+        process.env.VERCEL_PROJECT_PRODUCTION_URL ||
+        process.env.VERCEL_URL ||
+        process.env.RENDER_EXTERNAL_HOSTNAME ||
+        "nagrikbol-demo";
+      ephemeralSecret = crypto
+        .createHash("sha256")
+        .update(`nagrikbol-demo-secret:${hostSeed}`)
+        .digest("hex");
+    } else {
+      ephemeralSecret = crypto.randomBytes(32).toString("hex");
+    }
   }
   return ephemeralSecret;
 }

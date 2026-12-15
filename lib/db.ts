@@ -356,6 +356,7 @@ function init(): SqliteDb {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const db = openSqlite(DB_PATH);
   db.exec("PRAGMA journal_mode = WAL;");
+  db.exec("PRAGMA busy_timeout = 5000;");
   db.exec(`
     CREATE TABLE IF NOT EXISTS complaints (
       id TEXT PRIMARY KEY,
