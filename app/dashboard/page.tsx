@@ -8,6 +8,7 @@ import { listComplaints } from "@/lib/db";
 import { runEscalationCheck } from "@/lib/escalation";
 import { CATEGORY_LABELS } from "@/lib/labels";
 import { resolveCitizenIdFromCookies } from "@/lib/security";
+import type { Complaint } from "@/lib/types";
 
 export const metadata: Metadata = {
   title: "My complaints · NagrikBol",
@@ -16,11 +17,18 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function CitizenDashboardPage() {
-  runEscalationCheck();
-  const cookieStore = await cookies();
-  const citizenId = resolveCitizenIdFromCookies(cookieStore);
+  let citizenId: string | null = null;
+  let complaints: Complaint[] = [];
+  try {
+    runEscalationCheck();
+    const cookieStore = await cookies();
+    citizenId = resolveCitizenIdFromCookies(cookieStore);
+    complaints = citizenId ? listComplaints({ citizenId }) : [];
+  } catch {
+    complaints = [];
+  }
+
   const isDemoCitizen = citizenId === "demo-citizen";
-  const complaints = citizenId ? listComplaints({ citizenId }) : [];
   const awaitingVerification = complaints.filter(
     (c) => c.status === "awaiting_verification",
   );
