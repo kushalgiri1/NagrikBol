@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import {
   ArrowRightIcon,
+  BuildingIcon,
   CategoryIcon,
   ClockIcon,
   MicIcon,
@@ -12,18 +13,52 @@ import {
   SearchIcon,
 } from "@/components/Icons";
 import { useLanguage } from "@/components/LanguageProvider";
+import { ReadAloudButton } from "@/components/ReadAloudButton";
 import { StatusBadge } from "@/components/StatusBadge";
 import { CITIZEN_STATUS_SIMPLE } from "@/lib/i18n";
-import { CATEGORY_LABELS, PRIORITY_STYLES, formatDate } from "@/lib/labels";
-import type { Complaint } from "@/lib/types";
+import { CATEGORY_LABELS, formatDate } from "@/lib/labels";
+import type { Complaint, Language } from "@/lib/types";
 
 type TabKey = "all" | "active" | "verify" | "escalated" | "resolved";
+
+const EMPTY_COPY: Record<
+  Language,
+  { title: string; subtitle: string; cta: string; speech: string }
+> = {
+  en: {
+    title: "You have not reported any problems yet.",
+    subtitle: "Press the button below to speak or write about a problem in your area.",
+    cta: "Report your first problem.",
+    speech: "You have not reported any problems yet. Press Report your first problem to begin.",
+  },
+  mr: {
+    title: "तुम्ही अजून कोणतीही समस्या नोंदवलेली नाही.",
+    subtitle: "तुमच्या परिसरातील समस्या बोलून किंवा लिहून सांगण्यासाठी खालील बटण दाबा.",
+    cta: "तुमची पहिली समस्या नोंदवा.",
+    speech: "तुम्ही अजून कोणतीही समस्या नोंदवलेली नाही. सुरू करण्यासाठी खालील बटण दाबा.",
+  },
+  hi: {
+    title: "आपने अभी तक कोई समस्या दर्ज नहीं की है।",
+    subtitle: "अपने इलाके की समस्या बोलकर या लिखकर बताने के लिए नीचे दिया बटन दबाएं।",
+    cta: "अपनी पहली समस्या दर्ज करें।",
+    speech: "आपने अभी तक कोई समस्या दर्ज नहीं की है। शुरू करने के लिए नीचे दिया बटन दबाएं।",
+  },
+  hg: {
+    title: "Aapne abhi tak koi problem report nahi ki hai.",
+    subtitle: "Apne area ki problem bolkar ya likhkar batane ke liye neeche button dabayein.",
+    cta: "Apni pehli problem report karein.",
+    speech: "Aapne abhi tak koi problem report nahi ki hai. Shuru karne ke liye button dabayein.",
+  },
+};
 
 export function CitizenDashboardClient({ complaints }: { complaints: Complaint[] }) {
   const router = useRouter();
   const { lang } = useLanguage();
   const [tab, setTab] = useState<TabKey>("all");
   const [query, setQuery] = useState("");
+  const [refInput, setRefInput] = useState("");
+
+  const empty = EMPTY_COPY[lang];
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -55,31 +90,66 @@ export function CitizenDashboardClient({ complaints }: { complaints: Complaint[]
     });
   }, [complaints, tab, query, lang]);
 
+  function openByReference(e: React.FormEvent) {
+    e.preventDefault();
+    const cleaned = refInput.trim().toUpperCase();
+    if (!cleaned) return;
+    router.push(`/dashboard/${encodeURIComponent(cleaned)}`);
+  }
+
   if (complaints.length === 0) {
     return (
-      <div className="card mt-4 flex flex-col items-center px-6 py-14 text-center">
-        <span className="flex h-14 w-14 items-center justify-center rounded-xl bg-teal-soft text-teal">
-          <MicIcon className="h-6 w-6" />
-        </span>
-        <h3 className="mt-4 font-display text-lg font-bold text-navy">No complaints yet</h3>
-        <p className="mt-2 max-w-sm text-sm leading-relaxed text-ink-soft">
-          Your first report takes about two minutes. Speak or type in Marathi, Hindi, Hinglish, or
-          English.
-        </p>
-        <Link href="/report" className="btn-primary mt-6 px-5 py-3 text-sm">
-          Start reporting
-          <ArrowRightIcon className="h-4 w-4" />
-        </Link>
+      <div className="mt-6 space-y-5">
+        <div className="card flex flex-col items-center px-6 py-14 text-center">
+          <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-teal-soft text-teal">
+            <MicIcon className="h-8 w-8" />
+          </span>
+          <h2 className="mt-5 font-display text-2xl font-bold text-navy">{empty.title}</h2>
+          <p className="mt-2 max-w-md text-sm leading-relaxed text-ink-soft">{empty.subtitle}</p>
+          <div className="mt-4">
+            <ReadAloudButton text={empty.speech} lang={lang} label="Listen" />
+          </div>
+          <Link
+            href="/report"
+            className="btn-primary mt-6 min-h-[56px] px-8 py-4 text-base font-bold"
+          >
+            <MicIcon className="h-5 w-5" />
+            <span>{empty.cta}</span>
+            <ArrowRightIcon className="h-5 w-5" />
+          </Link>
+        </div>
+
+        <form
+          onSubmit={openByReference}
+          className="card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <label htmlFor="ref-lookup" className="text-sm font-medium text-navy">
+            Already have a complaint reference number?
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="ref-lookup"
+              type="text"
+              value={refInput}
+              onChange={(e) => setRefInput(e.target.value)}
+              placeholder="e.g. NB-2026-XXXXXX"
+              className="w-48 rounded-lg border border-hairline bg-cream/60 px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-teal focus:bg-paper focus:outline-none"
+            />
+            <button type="submit" className="btn-secondary px-4 py-2 text-sm">
+              Open
+            </button>
+          </div>
+        </form>
       </div>
     );
   }
 
   const tabs: Array<{ key: TabKey; label: string }> = [
     { key: "all", label: `All (${complaints.length})` },
-    { key: "active", label: "In Progress" },
-    { key: "verify", label: "Needs Verification" },
-    { key: "escalated", label: "Sent to Higher Officer" },
-    { key: "resolved", label: "Fixed & Verified" },
+    { key: "active", label: "Being worked on" },
+    { key: "verify", label: "Please check" },
+    { key: "escalated", label: "Sent to higher officer" },
+    { key: "resolved", label: "Fixed" },
   ];
 
   return (
@@ -91,7 +161,7 @@ export function CitizenDashboardClient({ complaints }: { complaints: Complaint[]
               key={t.key}
               type="button"
               onClick={() => setTab(t.key)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              className={`min-h-[38px] rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
                 tab === t.key
                   ? "bg-navy text-white"
                   : "bg-cream text-ink-soft hover:bg-cream-deep hover:text-navy"
@@ -108,9 +178,9 @@ export function CitizenDashboardClient({ complaints }: { complaints: Complaint[]
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search ID or location..."
+            placeholder="Search by place or ID..."
             aria-label="Search my complaints"
-            className="w-full rounded-lg border border-hairline bg-cream/60 py-2 pl-9 pr-3 text-xs text-ink placeholder:text-ink-faint focus:border-teal focus:bg-paper focus:outline-none"
+            className="w-full rounded-lg border border-hairline bg-cream/60 py-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-faint focus:border-teal focus:bg-paper focus:outline-none"
           />
         </div>
       </div>
@@ -120,131 +190,96 @@ export function CitizenDashboardClient({ complaints }: { complaints: Complaint[]
           No complaints match this filter.
         </div>
       ) : (
-        <>
-          {/* Desktop Table — Entire row is clickable */}
-          <div className="card hidden overflow-x-auto md:block">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-hairline bg-cream-deep/60 text-xs font-semibold uppercase tracking-[0.08em] text-ink-soft">
-                <tr>
-                  <th className="px-4 py-3">Complaint</th>
-                  <th className="px-4 py-3">Location</th>
-                  <th className="px-4 py-3">Responsible Team</th>
-                  <th className="px-4 py-3">What is happening</th>
-                  <th className="px-4 py-3">Updated</th>
-                  <th className="px-4 py-3 text-right" aria-label="Open" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-hairline">
-                {filtered.map((c) => {
-                  const simpleStatus = CITIZEN_STATUS_SIMPLE[lang]?.[c.status] || c.status;
-                  return (
-                    <tr
-                      key={c.id}
-                      tabIndex={0}
-                      role="link"
-                      onClick={() => router.push(`/dashboard/${c.id}`)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          router.push(`/dashboard/${c.id}`);
-                        }
-                      }}
-                      className="cursor-pointer transition hover:bg-teal-soft/30 focus-visible:bg-teal-soft/40 focus-visible:outline-none"
-                    >
-                      <td className="px-4 py-3.5">
-                        <div className="flex items-center gap-2.5">
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-teal-soft text-teal">
-                            <CategoryIcon category={c.category} className="h-4.5 w-4.5" />
-                          </span>
-                          <div>
-                            <p className="font-semibold text-navy">
-                              {CATEGORY_LABELS[lang][c.category]}
-                            </p>
-                            <p className="font-mono text-[0.7rem] text-ink-soft">{c.id}</p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="max-w-[180px] truncate px-4 py-3.5 text-xs text-ink-soft">
-                        {c.location}
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-ink-soft">
-                        {c.assigned_team || c.department_name || c.assigned_org || "Local office"}
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <div className="flex flex-col gap-1">
-                          <StatusBadge status={c.status} />
-                          <span className="text-[0.72rem] text-ink-soft">{simpleStatus}</span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-ink-soft">
-                        {formatDate(c.updated_at)}
-                      </td>
-                      <td className="px-4 py-3.5 text-right">
-                        <ArrowRightIcon className="inline h-4 w-4 text-teal" />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          {filtered.map((c) => {
+            const simpleStatus = CITIZEN_STATUS_SIMPLE[lang]?.[c.status] || c.status;
+            const responsibleTeam =
+              c.assigned_team || c.department_name || c.assigned_org || null;
+            const problemTitle = CATEGORY_LABELS[lang][c.category];
+            const speechSummary = `${problemTitle} at ${c.location}. ${simpleStatus}.${
+              responsibleTeam ? ` Handled by ${responsibleTeam}.` : " Not assigned to a team yet."
+            }`;
 
-          {/* Mobile Cards — Entire card is clickable */}
-          <ul className="space-y-3 md:hidden">
-            {filtered.map((complaint) => {
-              const simpleStatus =
-                CITIZEN_STATUS_SIMPLE[lang]?.[complaint.status] || complaint.status;
-              return (
-                <li key={complaint.id}>
-                  <Link
-                    href={`/dashboard/${complaint.id}`}
-                    className="card block p-4 transition hover:border-teal active:scale-[0.99]"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-soft text-teal">
-                          <CategoryIcon category={complaint.category} className="h-5 w-5" />
-                        </span>
-                        <div>
-                          <p className="text-sm font-semibold text-navy">
-                            {CATEGORY_LABELS[lang][complaint.category]}
-                          </p>
-                          <p className="font-mono text-[0.7rem] text-ink-soft">{complaint.id}</p>
-                        </div>
+            return (
+              <div
+                key={c.id}
+                role="link"
+                tabIndex={0}
+                onClick={() => router.push(`/dashboard/${c.id}`)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    router.push(`/dashboard/${c.id}`);
+                  }
+                }}
+                className="card group flex cursor-pointer flex-col justify-between p-5 transition hover:border-teal focus-visible:ring-2 focus-visible:ring-teal"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-teal-soft text-teal">
+                        <CategoryIcon category={c.category} className="h-6 w-6" />
+                      </span>
+                      <div>
+                        <h2 className="font-display text-lg font-bold text-navy group-hover:text-teal">
+                          {problemTitle}
+                        </h2>
+                        <p className="font-mono text-xs text-ink-faint">{c.id}</p>
                       </div>
-                      <ArrowRightIcon className="h-4 w-4 shrink-0 text-teal" />
                     </div>
+                    <StatusBadge status={c.status} />
+                  </div>
 
-                    <div className="mt-3 flex flex-wrap items-center gap-2">
-                      <StatusBadge status={complaint.status} />
-                      <span
-                        className={`pill px-2 py-0.5 text-[0.68rem] font-semibold ring-1 ${
-                          PRIORITY_STYLES[complaint.priority_level ?? "Normal"] ||
-                          PRIORITY_STYLES.Normal
-                        }`}
-                      >
-                        {complaint.priority_level ?? "Normal"}
-                      </span>
-                    </div>
+                  <p className="mt-3 flex items-center gap-1.5 text-sm font-medium text-ink">
+                    <PinIcon className="h-4 w-4 shrink-0 text-teal" />
+                    <span>{c.location}</span>
+                  </p>
 
-                    <p className="mt-2 text-xs font-medium text-navy">{simpleStatus}</p>
+                  <p className="mt-2 rounded-lg bg-cream px-3 py-2 text-sm font-medium text-navy">
+                    {simpleStatus}
+                  </p>
 
-                    <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-hairline pt-2.5 text-[0.72rem] text-ink-faint">
-                      <span className="inline-flex items-center gap-1">
-                        <PinIcon className="h-3.5 w-3.5" />
-                        {complaint.location}
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <ClockIcon className="h-3.5 w-3.5" />
-                        {formatDate(complaint.updated_at)}
-                      </span>
-                    </div>
+                  <div className="mt-3 space-y-1 text-xs text-ink-soft">
+                    {responsibleTeam ? (
+                      <p className="flex items-center gap-1.5 font-medium text-teal">
+                        <BuildingIcon className="h-3.5 w-3.5 shrink-0" />
+                        <span>Team: {responsibleTeam}</span>
+                      </p>
+                    ) : (
+                      <p className="flex items-center gap-1.5 text-ink-faint">
+                        <BuildingIcon className="h-3.5 w-3.5 shrink-0" />
+                        <span>Team not assigned yet</span>
+                      </p>
+                    )}
+                    <p className="flex items-center gap-1.5">
+                      <ClockIcon className="h-3.5 w-3.5 shrink-0" />
+                      <span>Last update: {formatDate(c.updated_at)}</span>
+                    </p>
+                  </div>
+                </div>
+
+                <div
+                  className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3"
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => e.stopPropagation()}
+                >
+                  <ReadAloudButton
+                    text={speechSummary}
+                    lang={c.language}
+                    label="Listen to update"
+                  />
+                  <Link
+                    href={`/dashboard/${c.id}`}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-teal-soft px-3.5 py-2 text-xs font-semibold text-teal transition hover:bg-teal hover:text-white"
+                  >
+                    <span>Open complaint</span>
+                    <ArrowRightIcon className="h-3.5 w-3.5" />
                   </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       )}
     </div>
   );

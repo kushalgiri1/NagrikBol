@@ -375,6 +375,13 @@ function init(): SqliteDb {
     );
     CREATE INDEX IF NOT EXISTS idx_complaints_citizen ON complaints(citizen_id);
     CREATE INDEX IF NOT EXISTS idx_complaints_status ON complaints(status);
+
+    CREATE TABLE IF NOT EXISTS uploads (
+      filename TEXT PRIMARY KEY,
+      mime TEXT NOT NULL,
+      data TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
   `);
 
   const migrations = [
@@ -764,16 +771,37 @@ export function getDb(): SqliteDb {
   return global.__nagrikbolDb;
 }
 
+export function saveUploadToDb(filename: string, mime: string, base64Data: string): void {
+  getDb()
+    .prepare(
+      `INSERT OR REPLACE INTO uploads (filename, mime, data, created_at)
+       VALUES (?, ?, ?, ?)`,
+    )
+    .run(filename, mime, base64Data, new Date().toISOString());
+}
+
+export function getUploadFromDb(
+  filename: string,
+): { filename: string; mime: string; data: string } | null {
+  const row = getDb()
+    .prepare("SELECT filename, mime, data FROM uploads WHERE filename = ?")
+    .get(filename) as { filename: string; mime: string; data: string } | undefined;
+  return row ?? null;
+}
+
 export function listComplaints(options: {
   citizenId?: string;
   status?: Status;
   category?: Complaint["category"];
+  includeDemo?: boolean;
 } = {}): Complaint[] {
   const clauses: string[] = [];
   const params: unknown[] = [];
   if (options.citizenId) {
     clauses.push("citizen_id = ?");
     params.push(options.citizenId);
+  } else if (!options.includeDemo) {
+    clauses.push("citizen_id != 'demo-citizen'");
   }
   if (options.status) {
     clauses.push("status = ?");

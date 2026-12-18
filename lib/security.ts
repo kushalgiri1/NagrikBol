@@ -312,10 +312,16 @@ export function resolveCitizenIdFromCookies(
   }
   const fromCookie = verifyCitizenToken(cookieStore.get(CITIZEN_COOKIE)?.value);
   if (fromCookie) return fromCookie;
-  if (process.env.NAGRIKBOL_DEMO_MODE !== "false") {
-    return "demo-citizen";
-  }
   return null;
+}
+
+export function isEphemeralStorageEnvironment(): boolean {
+  const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+  if (!isServerless) return false;
+  const hasRemoteDb = Boolean(
+    process.env.TURSO_DATABASE_URL || process.env.POSTGRES_URL || process.env.DATABASE_URL,
+  );
+  return !hasRemoteDb;
 }
 
 export function resolveAuthoritySessionFromCookies(
@@ -425,7 +431,9 @@ const EXT_BY_MIME: Record<"image/jpeg" | "image/png" | "image/webp", string> = {
 export function saveUploadedImage(
   dataUrl: unknown,
   maxBytes = 1_500_000,
-): { ok: true; url: string; byteLength: number } | { ok: false; error: string } {
+):
+  | { ok: true; url: string; filename: string; mime: string; base64Data: string; byteLength: number }
+  | { ok: false; error: string } {
   const check = validateImageDataUrl(dataUrl, maxBytes);
   if (!check.valid || !check.mime || !check.byteLength) {
     return { ok: false, error: check.error || "Invalid image upload." };
@@ -434,7 +442,18 @@ export function saveUploadedImage(
   const buf = Buffer.from(b64, "base64");
   const ext = EXT_BY_MIME[check.mime];
   const filename = `${crypto.randomUUID()}.${ext}`;
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-  fs.writeFileSync(path.join(UPLOADS_DIR, filename), buf, { mode: 0o600 });
-  return { ok: true, url: `/api/uploads/${filename}`, byteLength: check.byteLength };
+  try {
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    fs.writeFileSync(path.join(UPLOADS_DIR, filename), buf, { mode: 0o600 });
+  } catch {
+    // Ignore disk write failure on read-only serverless filesystems; caller persists to DB.
+  }
+  return {
+    ok: true,
+    url: `/api/uploads/${filename}`,
+    filename,
+    mime: check.mime,
+    base64Data: b64,
+    byteLength: check.byteLength,
+  };
 }

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
-import { isSessionActive } from "@/lib/db";
+import { getUploadFromDb, isSessionActive } from "@/lib/db";
 import {
   CITIZEN_COOKIE,
   SESSION_COOKIE,
@@ -37,7 +37,21 @@ export async function GET(
     return NextResponse.json({ error: "Invalid file name." }, { status: 400 });
   }
 
-  const target = path.join(UPLOADS_DIR, path.basename(filename));
+  const safeName = path.basename(filename);
+  const fromDb = getUploadFromDb(safeName);
+  if (fromDb) {
+    const buf = Buffer.from(fromDb.data, "base64");
+    return new NextResponse(buf, {
+      status: 200,
+      headers: {
+        "Content-Type": fromDb.mime,
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, max-age=3600",
+      },
+    });
+  }
+
+  const target = path.join(UPLOADS_DIR, safeName);
   if (!fs.existsSync(target)) {
     return NextResponse.json({ error: "File not found." }, { status: 404 });
   }

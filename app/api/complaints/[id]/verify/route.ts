@@ -5,6 +5,7 @@ import {
   getComplaint,
   getPolicyConfig,
   recordAuditLog,
+  saveUploadToDb,
   submitCitizenVerification,
 } from "@/lib/db";
 import { sendComplaintLifecycleEmail } from "@/lib/email";
@@ -83,6 +84,7 @@ export async function POST(
         { status: 400 },
       );
     }
+    saveUploadToDb(saved.filename, saved.mime, saved.base64Data);
     photo = saved.url;
   }
 

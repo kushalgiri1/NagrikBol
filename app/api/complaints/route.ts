@@ -5,6 +5,7 @@ import {
   createComplaint,
   listComplaints,
   recordAuditLog,
+  saveUploadToDb,
 } from "@/lib/db";
 import { findDuplicateCandidates } from "@/lib/duplicates";
 import { sendComplaintLifecycleEmail } from "@/lib/email";
@@ -102,6 +103,7 @@ export async function POST(request: NextRequest) {
     if (totalPhotoBytes > MAX_TOTAL_PHOTO_BYTES) {
       return NextResponse.json({ error: "Photographs are too large." }, { status: 413 });
     }
+    saveUploadToDb(saved.filename, saved.mime, saved.base64Data);
     photos.push(saved.url);
   }
 

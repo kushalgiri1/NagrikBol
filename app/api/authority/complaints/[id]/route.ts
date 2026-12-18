@@ -10,6 +10,7 @@ import {
   listEscalationsFull,
   overrideComplaintPriority,
   recordAuditLog,
+  saveUploadToDb,
   updateAuthorityAction,
 } from "@/lib/db";
 import { sendComplaintLifecycleEmail } from "@/lib/email";
@@ -344,6 +345,7 @@ export async function PATCH(
           { status: 413 },
         );
       }
+      saveUploadToDb(saved.filename, saved.mime, saved.base64Data);
       authorityPhotos.push(saved.url);
     }
   }
@@ -351,8 +353,12 @@ export async function PATCH(
   if (!status) {
     return NextResponse.json({ error: "A valid status is required." }, { status: 400 });
   }
+  const effectiveStatus: Status =
+    status === "resolved" && existing.citizen_verification_status !== "verified"
+      ? "awaiting_verification"
+      : status;
   if (
-    (status === "awaiting_verification" || status === "resolved") &&
+    (effectiveStatus === "awaiting_verification" || effectiveStatus === "resolved") &&
     note.length < 5
   ) {
     return NextResponse.json(
@@ -362,7 +368,7 @@ export async function PATCH(
   }
 
   const updated = updateAuthorityAction(id, {
-    status,
+    status: effectiveStatus,
     assignedOrg,
     assignedOrgId,
     assignedOfficerId,

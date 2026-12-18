@@ -1,8 +1,10 @@
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import {
   checkRateLimit,
   createSessionRecord,
   getUserByEmail,
+  reassignCitizenComplaints,
   recordAuditLog,
 } from "@/lib/db";
 import {
@@ -13,6 +15,7 @@ import {
   SESSION_COOKIE,
   SESSION_TTL_MS,
   signCitizenId,
+  verifyCitizenToken,
   verifyPassword,
   verifySameOrigin,
   verifySessionToken,
@@ -143,6 +146,14 @@ export async function POST(request: Request) {
         orgId: user.org_id,
         expiresAt: parsed.exp,
       });
+    }
+
+    if (userRole === "citizen") {
+      const store = await cookies();
+      const anonId = verifyCitizenToken(store.get(CITIZEN_COOKIE)?.value);
+      if (anonId && anonId !== "demo-citizen" && anonId !== user.id) {
+        reassignCitizenComplaints(anonId, user.id);
+      }
     }
 
     recordAuditLog({
