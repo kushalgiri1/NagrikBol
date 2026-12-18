@@ -56,6 +56,7 @@ type SessionInfo = {
 
 type SidebarSection =
   | "overview"
+  | "tasks"
   | "complaints"
   | "clusters"
   | "escalations"
@@ -86,6 +87,15 @@ export function AuthorityDashboard() {
   const [escalations, setEscalations] = useState<EscalationRecord[]>([]);
   const [policy, setPolicy] = useState<PolicyConfig | null>(null);
   const [complaints, setComplaints] = useState<Complaint[]>([]);
+  const [myTasks, setMyTasks] = useState<Complaint[]>([]);
+  const [taskBuckets, setTaskBuckets] = useState<{
+    newAssignments: number;
+    accepted: number;
+    inProgress: number;
+    completed: number;
+    overdue: number;
+    escalated: number;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [escalationMsg, setEscalationMsg] = useState<string | null>(null);
@@ -136,6 +146,16 @@ export function AuthorityDashboard() {
         setWards(data.wards || []);
         setEscalations(data.escalations || []);
         setPolicy(data.policyConfig || null);
+
+        const taskRes = await fetch("/api/authority/tasks", { cache: "no-store" });
+        if (taskRes.ok) {
+          const taskData = (await taskRes.json()) as {
+            tasks?: Complaint[];
+            buckets?: typeof taskBuckets;
+          };
+          setMyTasks(taskData.tasks || []);
+          setTaskBuckets(taskData.buckets || null);
+        }
       } catch {
         setError("Could not load complaints. Please try again.");
       } finally {
@@ -192,6 +212,7 @@ export function AuthorityDashboard() {
 
   const isSupervisorOrAdmin =
     sessionInfo?.role === "supervisor" ||
+    sessionInfo?.role === "zone_supervisor" ||
     sessionInfo?.role === "org_admin" ||
     sessionInfo?.role === "system_admin" ||
     sessionInfo?.role === "admin";
@@ -202,6 +223,7 @@ export function AuthorityDashboard() {
 
   const sidebarItems: Array<{ key: SidebarSection; label: string; show: boolean }> = [
     { key: "overview", label: "Overview", show: true },
+    { key: "tasks", label: `My Tasks (${myTasks.length})`, show: true },
     { key: "complaints", label: "All Complaints", show: true },
     { key: "clusters", label: "Complaint Clusters", show: true },
     { key: "escalations", label: `Escalations (${stats?.escalated ?? 0})`, show: true },
@@ -309,6 +331,74 @@ export function AuthorityDashboard() {
                 </p>
               </div>
             ))}
+          </div>
+        )}
+
+        {/* Assigned Work / My Tasks Inbox */}
+        {section === "tasks" && (
+          <div className="space-y-4">
+            {taskBuckets && (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                {[
+                  { label: "New Assignments", val: taskBuckets.newAssignments },
+                  { label: "Accepted", val: taskBuckets.accepted },
+                  { label: "In Progress", val: taskBuckets.inProgress },
+                  { label: "Completed", val: taskBuckets.completed },
+                  { label: "Overdue", val: taskBuckets.overdue },
+                  { label: "Escalated", val: taskBuckets.escalated },
+                ].map((b) => (
+                  <div key={b.label} className="card p-3.5">
+                    <p className="text-[0.65rem] font-semibold uppercase tracking-[0.08em] text-ink-soft">
+                      {b.label}
+                    </p>
+                    <p className="mt-1 font-display text-xl font-bold text-navy">{b.val}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="card p-5">
+              <h2 className="font-display text-base font-bold text-navy">
+                Assigned Work &amp; My Tasks
+              </h2>
+              <p className="mt-1 text-xs text-ink-soft">
+                Tasks explicitly assigned or escalated to {sessionInfo?.name || "your account"}.
+              </p>
+
+              {myTasks.length === 0 ? (
+                <p className="mt-4 rounded-xl border border-dashed border-hairline bg-cream/50 p-6 text-center text-xs text-ink-soft">
+                  No tasks are currently assigned directly to you.
+                </p>
+              ) : (
+                <div className="mt-4 space-y-2.5">
+                  {myTasks.map((t) => (
+                    <div
+                      key={t.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-cream/40 p-4"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-navy">{t.id}</span>
+                          <StatusBadge status={t.status} />
+                          <span className="text-xs font-semibold text-teal">
+                            {CATEGORY_LABELS.en[t.category]}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-sm font-medium text-ink">{t.location}</p>
+                        <p className="mt-0.5 line-clamp-1 text-xs text-ink-soft">{t.description}</p>
+                      </div>
+                      <Link
+                        href={`/authority/${t.id}`}
+                        className="btn-primary px-3.5 py-2 text-xs"
+                      >
+                        Open Task
+                        <ArrowRightIcon className="h-3.5 w-3.5" />
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 

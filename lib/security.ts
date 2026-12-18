@@ -29,7 +29,12 @@ export const SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
 export type AuthRole =
   | DemoRole
   | "officer"
+  | "area_officer"
   | "supervisor"
+  | "zone_supervisor"
+  | "field_supervisor"
+  | "field_worker"
+  | "ngo_member"
   | "org_admin"
   | "system_admin"
   | "admin";
@@ -167,8 +172,13 @@ export function isAuthorityRole(role: AuthRole | undefined): boolean {
   return (
     role === "municipal" ||
     role === "ngo" ||
+    role === "ngo_member" ||
     role === "officer" ||
+    role === "area_officer" ||
     role === "supervisor" ||
+    role === "zone_supervisor" ||
+    role === "field_supervisor" ||
+    role === "field_worker" ||
     role === "org_admin" ||
     role === "system_admin" ||
     role === "admin"
@@ -216,26 +226,53 @@ export function canAccessComplaint(
     ward?: string | null;
     escalation_level?: number;
     assigned_officer_id?: string | null;
+    escalated_to_user_id?: string | null;
   },
 ): boolean {
   if (session.role === "admin" || session.role === "system_admin") {
     return true;
   }
 
+  // Direct assignment or direct escalation target always grants scoped access
+  if (
+    (complaint.assigned_officer_id && complaint.assigned_officer_id === session.userId) ||
+    (complaint.escalated_to_user_id && complaint.escalated_to_user_id === session.userId)
+  ) {
+    return true;
+  }
+
   // NGOs must ONLY see complaints explicitly assigned to their NGO organisation
-  if (session.role === "ngo") {
+  if (session.role === "ngo" || session.role === "ngo_member") {
     if (complaint.assigned_org_id && session.orgId) {
       return complaint.assigned_org_id === session.orgId;
     }
     return Boolean(complaint.assigned_org && complaint.assigned_org === session.organisation);
   }
 
-  // Supervisors can see complaints in their org, escalated complaints (level >= 1), or unassigned municipal queue
-  if (session.role === "supervisor") {
+  // Field workers only see tasks assigned to them or their org's active field queue (never unrelated orgs)
+  if (session.role === "field_worker") {
+    return false;
+  }
+
+  // Field supervisor sees tasks in their org or assigned to them
+  if (session.role === "field_supervisor") {
+    if (complaint.assigned_org_id && session.orgId) {
+      return complaint.assigned_org_id === session.orgId;
+    }
+    return Boolean(complaint.assigned_org && complaint.assigned_org === session.organisation);
+  }
+
+  // Zone / Department Supervisors can see complaints in their org, escalated complaints (level >= 1), or unassigned municipal queue
+  if (session.role === "supervisor" || session.role === "zone_supervisor") {
     if ((complaint.escalation_level ?? 0) >= 1) return true;
     if (!complaint.assigned_org && !complaint.assigned_org_id) return true;
     if (complaint.assigned_org_id && session.orgId) {
-      return complaint.assigned_org_id === session.orgId || complaint.assigned_org_id === "ORG-MUNI-PUNE";
+      return (
+        complaint.assigned_org_id === session.orgId ||
+        complaint.assigned_org_id.startsWith("ORG-LOCAL-") ||
+        complaint.assigned_org_id === "ORG-MUNI-PUNE" ||
+        complaint.assigned_org_id === "ORG-MUNI-VASHI"
+      );
     }
     return true;
   }
@@ -249,8 +286,7 @@ export function canAccessComplaint(
     return complaint.assigned_org === session.organisation;
   }
 
-  // Ward Officer / Municipal: NGO isolation is strict above; municipal officers see
-  // unassigned intake complaints + complaints assigned to their organisation/ward.
+  // Ward / Area / Municipal officers see unassigned intake complaints + complaints assigned to their organisation/ward.
   if (!complaint.assigned_org && !complaint.assigned_org_id) {
     return true;
   }
@@ -267,25 +303,49 @@ export function canManagePolicy(role: AuthRole | undefined): boolean {
 }
 
 export function canOverridePriority(role: AuthRole | undefined): boolean {
-  return role === "supervisor" || role === "org_admin" || role === "system_admin" || role === "admin";
+  return (
+    role === "supervisor" ||
+    role === "zone_supervisor" ||
+    role === "org_admin" ||
+    role === "system_admin" ||
+    role === "admin"
+  );
 }
 
 export function canEscalateToHigherAuthority(role: AuthRole | undefined): boolean {
-  return role === "officer" || role === "municipal" || role === "supervisor" || role === "org_admin" || role === "admin" || role === "system_admin";
+  return (
+    role === "officer" ||
+    role === "area_officer" ||
+    role === "municipal" ||
+    role === "supervisor" ||
+    role === "zone_supervisor" ||
+    role === "field_supervisor" ||
+    role === "org_admin" ||
+    role === "admin" ||
+    role === "system_admin"
+  );
 }
 
 export function getAuthorityTierLabel(role: AuthRole | string): string {
   switch (role) {
+    case "field_worker":
+      return "Level 1 · Field Worker";
+    case "field_supervisor":
+      return "Level 2 · Field Supervisor";
+    case "area_officer":
+      return "Level 3 · Local Area Officer";
     case "officer":
     case "municipal":
-      return "Level 2 · Ward Officer";
+      return "Level 4 · Ward Officer";
     case "supervisor":
-      return "Level 3 · Department Supervisor";
+    case "zone_supervisor":
+      return "Level 5 · Zone / Dept Supervisor";
     case "org_admin":
     case "system_admin":
     case "admin":
-      return "Level 4 · Municipal Administrator";
+      return "Level 6 · Municipal Administrator";
     case "ngo":
+    case "ngo_member":
       return "NGO Implementation Partner";
     default:
       return "Citizen";

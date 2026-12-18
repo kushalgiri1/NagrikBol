@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { formatDateTime } from "@/lib/labels";
 import { PRIORITY_LEVELS, type ComplaintAssignment, type Department, type EscalationRecord, type PriorityLevel } from "@/lib/types";
@@ -29,16 +29,33 @@ export function AuthorityActionPanel({
   escalations: EscalationRecord[];
 }) {
   const router = useRouter();
-  const isNgo = userRole === "ngo";
+  const isNgo = userRole === "ngo" || userRole === "ngo_member";
+  const isFieldWorker = userRole === "field_worker" || userRole === "ngo_member";
   const canOverride =
     userRole === "supervisor" ||
+    userRole === "zone_supervisor" ||
     userRole === "org_admin" ||
     userRole === "system_admin" ||
     userRole === "admin";
 
+  const [staffList, setStaffList] = useState<Array<{ id: string; full_name: string; role: string; org_id: string | null; designation?: string | null; assigned_ward?: string | null }>>([]);
+  const [selectedOfficerId, setSelectedOfficerId] = useState("");
   const [deptId, setDeptId] = useState(currentDepartmentId || departments[0]?.id || "");
-  const [orgId, setOrgId] = useState(currentOrgId || organisations[0]?.id || "ORG-MUNI-PUNE");
+  const [orgId, setOrgId] = useState(currentOrgId || organisations[0]?.id || "ORG-LOCAL-VASHINAKA");
   const [teamName, setTeamName] = useState(currentTeam || "");
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/admin/hierarchy")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { staff?: typeof staffList } | null) => {
+        if (active && data?.staff) setStaffList(data.staff);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const [expectedDate, setExpectedDate] = useState("");
   const [notes, setNotes] = useState("");
   const [rejectReason, setRejectReason] = useState("");
@@ -138,13 +155,40 @@ export function AuthorityActionPanel({
             </>
           )}
 
+          {!isFieldWorker && (
+            <label className="text-xs font-semibold text-ink-soft">
+              Assign to Officer / Personnel
+              <select
+                value={selectedOfficerId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setSelectedOfficerId(id);
+                  const found = staffList.find((s) => s.id === id);
+                  if (found && !teamName.trim()) {
+                    setTeamName(found.full_name);
+                  }
+                }}
+                className="mt-1 w-full rounded-xl border border-hairline bg-paper px-3 py-2 text-sm text-ink"
+              >
+                <option value="">-- Select Officer / Field Worker --</option>
+                {staffList
+                  .filter((s) => (!isNgo ? true : s.org_id === orgId))
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.full_name} ({s.designation || s.role}{s.assigned_ward ? ` · ${s.assigned_ward}` : ""})
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
+
           <label className="text-xs font-semibold text-ink-soft">
             {isNgo ? "NGO Field Worker / Team" : "Field Team / Officer Name"}
             <input
               type="text"
               value={teamName}
               onChange={(e) => setTeamName(e.target.value)}
-              placeholder={isNgo ? "e.g., JanAwaaz Field Team B" : "e.g., Ward Roads Crew 2"}
+              placeholder={isNgo ? "e.g., JanAwaaz Field Team B" : "e.g., Vashi Naka Road Maintenance Team"}
               className="mt-1 w-full rounded-xl border border-hairline bg-paper px-3 py-2 text-sm text-ink"
             />
           </label>
@@ -172,28 +216,32 @@ export function AuthorityActionPanel({
         </label>
 
         <div className="mt-4 flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void postPatch(
-                {
-                  action: "assign",
-                  org_id: orgId,
-                  org_name: selectedOrg?.name,
-                  department_id: selectedDept?.id,
-                  department_name: selectedDept?.name,
-                  team_or_officer_name: teamName.trim() || undefined,
-                  expected_completion_at: expectedDate ? new Date(expectedDate).toISOString() : undefined,
-                  notes: notes.trim() || undefined,
-                },
-                "Work assignment recorded.",
-              )
-            }
-            className="pill bg-ink px-4 py-2 text-xs font-semibold text-cream transition hover:bg-[#16264f] disabled:opacity-50"
-          >
-            {isNgo ? "Assign Field Worker" : "Assign / Reassign"}
-          </button>
+          {!isFieldWorker && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                const chosenStaff = staffList.find((s) => s.id === selectedOfficerId);
+                void postPatch(
+                  {
+                    action: "assign",
+                    org_id: orgId,
+                    org_name: selectedOrg?.name,
+                    department_id: selectedDept?.id,
+                    department_name: selectedDept?.name,
+                    team_or_officer_id: selectedOfficerId || undefined,
+                    team_or_officer_name: teamName.trim() || chosenStaff?.full_name || undefined,
+                    expected_completion_at: expectedDate ? new Date(expectedDate).toISOString() : undefined,
+                    notes: notes.trim() || undefined,
+                  },
+                  "Work assignment recorded and assignee notified.",
+                );
+              }}
+              className="pill bg-ink px-4 py-2 text-xs font-semibold text-cream transition hover:bg-[#16264f] disabled:opacity-50"
+            >
+              {isNgo ? "Assign Field Worker" : "Assign / Delegate"}
+            </button>
+          )}
 
           <button
             type="button"

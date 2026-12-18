@@ -5,6 +5,7 @@ import {
   createAssignment,
   escalateComplaint,
   getComplaint,
+  getUserById,
   isSessionActive,
   listAssignments,
   listEscalationsFull,
@@ -181,28 +182,66 @@ export async function PATCH(
       );
     }
 
+    if (
+      (session.role === "field_worker" || session.role === "ngo_member") &&
+      (action === "assign" || action === "reassign" || action === "transfer")
+    ) {
+      return NextResponse.json(
+        { error: "Field workers cannot reassign or transfer complaints to other personnel." },
+        { status: 403 },
+      );
+    }
+
     const isSupervisorOrAdmin =
       session.role === "supervisor" ||
+      session.role === "zone_supervisor" ||
       session.role === "org_admin" ||
       session.role === "system_admin" ||
       session.role === "admin";
     const isWardOrAbove =
-      isSupervisorOrAdmin || session.role === "officer" || session.role === "municipal";
+      isSupervisorOrAdmin ||
+      session.role === "officer" ||
+      session.role === "area_officer" ||
+      session.role === "field_supervisor" ||
+      session.role === "municipal";
+
+    const teamOrOfficerId =
+      typeof payload.team_or_officer_id === "string" && payload.team_or_officer_id.trim()
+        ? payload.team_or_officer_id.trim().slice(0, 80)
+        : null;
+
+    let resolvedOfficerName: string | null = null;
+    let resolvedOfficerOrgId: string | null = null;
+    let resolvedOfficerOrgName: string | null = null;
+    if (teamOrOfficerId) {
+      const targetUser = getUserById(teamOrOfficerId);
+      if (targetUser) {
+        if ((session.role === "ngo" || session.role === "ngo_member") && targetUser.org_id !== session.orgId) {
+          return NextResponse.json(
+            { error: "NGOs can only assign work to members of their own NGO." },
+            { status: 403 },
+          );
+        }
+        resolvedOfficerName = targetUser.full_name;
+        resolvedOfficerOrgId = targetUser.org_id;
+        resolvedOfficerOrgName = targetUser.organisation_name;
+      }
+    }
 
     // NGOs can only accept, reject, or assign to their own NGO field workers — never transfer to municipal or other orgs
     const targetOrgId =
-      session.role === "ngo"
+      session.role === "ngo" || session.role === "ngo_member"
         ? session.orgId
         : isWardOrAbove && typeof payload.org_id === "string" && payload.org_id.trim()
           ? payload.org_id.trim().slice(0, 60)
-          : existing.assigned_org_id || session.orgId;
+          : resolvedOfficerOrgId || existing.assigned_org_id || session.orgId;
 
     const targetOrgName =
-      session.role === "ngo"
+      session.role === "ngo" || session.role === "ngo_member"
         ? session.organisation
         : isWardOrAbove && typeof payload.org_name === "string" && payload.org_name.trim()
           ? payload.org_name.trim().slice(0, 120)
-          : existing.assigned_org || session.organisation;
+          : resolvedOfficerOrgName || existing.assigned_org || session.organisation;
 
     const departmentId =
       typeof payload.department_id === "string" ? payload.department_id.trim().slice(0, 60) : null;
@@ -211,13 +250,9 @@ export async function PATCH(
         ? payload.department_name.trim().slice(0, 120)
         : null;
     const teamOrOfficerName =
-      typeof payload.team_or_officer_name === "string"
+      typeof payload.team_or_officer_name === "string" && payload.team_or_officer_name.trim()
         ? payload.team_or_officer_name.trim().slice(0, 120)
-        : null;
-    const teamOrOfficerId =
-      typeof payload.team_or_officer_id === "string"
-        ? payload.team_or_officer_id.trim().slice(0, 80)
-        : null;
+        : resolvedOfficerName;
     const expectedCompletionAt =
       typeof payload.expected_completion_at === "string" && payload.expected_completion_at.trim()
         ? payload.expected_completion_at.trim().slice(0, 60)

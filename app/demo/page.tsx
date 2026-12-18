@@ -7,7 +7,23 @@ import { ArrowRightIcon, BuildingIcon, ShieldIcon } from "@/components/Icons";
 import { ROLE_PROFILES, useDemoRole } from "@/components/RoleProvider";
 import type { DemoRole } from "@/lib/types";
 
-const AUTHORITY_ROLES: DemoRole[] = ["municipal", "ngo", "officer", "supervisor", "admin"];
+const DEMO_AUTHORITY_ACCOUNTS: Array<{
+  role: DemoRole;
+  userId: string;
+  label: string;
+  sub: string;
+}> = [
+  { role: "admin", userId: "auth-sysadmin-1", label: "Municipal Administrator — Demo", sub: "Full jurisdiction & hierarchy management" },
+  { role: "zone_supervisor", userId: "auth-zone-vashi", label: "Zone Supervisor — Demo", sub: "Vashi Zone oversight & escalations" },
+  { role: "officer", userId: "auth-ward-vashi", label: "Vashi Ward Officer — Demo", sub: "Vashi Ward intake & delegation" },
+  { role: "area_officer", userId: "auth-area-vashinaka", label: "Vashi Naka Area Officer — Demo", sub: "Vashi Naka local area delegation" },
+  { role: "field_supervisor", userId: "auth-road-sup", label: "Road Maintenance Supervisor — Demo", sub: "Road Maintenance Team supervisor" },
+  { role: "field_worker", userId: "auth-field-1", label: "Field Worker 1 — Demo", sub: "Road field execution & evidence" },
+  { role: "area_officer", userId: "auth-water-officer", label: "Water & Drainage Officer — Demo", sub: "Water and Drainage Team" },
+  { role: "field_supervisor", userId: "auth-waste-sup", label: "Waste Management Supervisor — Demo", sub: "Waste Management Team" },
+  { role: "ngo", userId: "auth-ngo-1", label: "NGO Coordinator — Demo", sub: "JanAwaaz Civic Watch NGO (Demo)" },
+  { role: "ngo_member", userId: "auth-ngo-member-1", label: "NGO Field Member — Demo", sub: "Delegated NGO field tasks" },
+];
 
 export default function DemoSectionPage() {
   const router = useRouter();
@@ -15,10 +31,10 @@ export default function DemoSectionPage() {
   const [loadingRole, setLoadingRole] = useState<DemoRole | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function enterDemoRole(targetRole: DemoRole) {
+  async function enterDemoRole(targetRole: DemoRole, userId?: string) {
     setLoadingRole(targetRole);
     setError(null);
-    const result = await setRole(targetRole);
+    const result = await setRole(targetRole, userId);
     setLoadingRole(null);
     if (!result.ok) {
       setError(result.error || "Demo login is disabled or failed.");
@@ -114,22 +130,27 @@ export default function DemoSectionPage() {
           </div>
 
           <div className="mt-5 grid gap-2 sm:grid-cols-2">
-            {AUTHORITY_ROLES.map((r) => {
-              const active = session?.role === r && role === r;
+            {DEMO_AUTHORITY_ACCOUNTS.map((acct) => {
+              const active = session?.userId === acct.userId;
               return (
                 <button
-                  key={r}
+                  key={acct.userId}
                   type="button"
                   disabled={loadingRole !== null}
-                  onClick={() => void enterDemoRole(r)}
-                  className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs font-semibold transition disabled:opacity-50 ${
+                  onClick={() => void enterDemoRole(acct.role, acct.userId)}
+                  className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs transition disabled:opacity-50 ${
                     active
-                      ? "border-ink bg-ink text-cream"
-                      : "border-hairline bg-cream/40 text-ink hover:border-plum hover:bg-paper"
+                      ? "border-navy bg-navy text-white"
+                      : "border-hairline bg-cream/40 text-navy hover:border-teal hover:bg-paper"
                   }`}
                 >
-                  <span className="truncate">{ROLE_PROFILES[r].label}</span>
-                  <ArrowRightIcon className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                  <div className="min-w-0">
+                    <span className="block truncate font-semibold">{acct.label}</span>
+                    <span className={`block truncate text-[0.68rem] ${active ? "text-white/75" : "text-ink-faint"}`}>
+                      {acct.sub}
+                    </span>
+                  </div>
+                  <ArrowRightIcon className="ml-2 h-3.5 w-3.5 shrink-0 opacity-70" />
                 </button>
               );
             })}

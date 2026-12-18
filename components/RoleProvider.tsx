@@ -25,38 +25,63 @@ export const ROLE_PROFILES: Record<DemoRole, RoleProfile> = {
   },
   municipal: {
     role: "municipal",
-    label: "Municipal Authority",
-    organisation: "Pune Municipal Works & Sanitation (Demo)",
+    label: "Vashi Ward Officer — Demo",
+    organisation: "Municipal Administration — Demo",
+  },
+  zone_supervisor: {
+    role: "zone_supervisor",
+    label: "Zone Supervisor — Demo",
+    organisation: "Municipal Administration — Demo",
+  },
+  area_officer: {
+    role: "area_officer",
+    label: "Vashi Naka Area Officer — Demo",
+    organisation: "Vashi Naka Area Office (Demo)",
+  },
+  field_supervisor: {
+    role: "field_supervisor",
+    label: "Road Maintenance Supervisor — Demo",
+    organisation: "Vashi Naka Area Office (Demo)",
+  },
+  field_worker: {
+    role: "field_worker",
+    label: "Field Worker 1 — Demo",
+    organisation: "Vashi Naka Area Office (Demo)",
   },
   ngo: {
     role: "ngo",
-    label: "NGO",
+    label: "NGO Coordinator — Demo",
+    organisation: "JanAwaaz Civic Watch NGO (Demo)",
+  },
+  ngo_member: {
+    role: "ngo_member",
+    label: "NGO Field Member — Demo",
     organisation: "JanAwaaz Civic Watch NGO (Demo)",
   },
   officer: {
     role: "officer",
-    label: "Assigned Officer",
-    organisation: "Pune Municipal Works & Sanitation (Demo)",
+    label: "Ward Officer — Demo",
+    organisation: "Municipal Administration — Demo",
   },
   supervisor: {
     role: "supervisor",
-    label: "Supervisor",
-    organisation: "Pune Civic Oversight Office (Demo)",
+    label: "Zone Supervisor — Demo",
+    organisation: "Zone & Civic Oversight Office (Demo)",
   },
   org_admin: {
     role: "org_admin",
-    label: "Organisation Admin",
+    label: "Organisation Admin — Demo",
     organisation: "Pune Municipal Works & Sanitation (Demo)",
   },
   system_admin: {
     role: "system_admin",
-    label: "System Admin",
-    organisation: "NagrikBol Administration (Demo)",
+    label: "Municipal Administrator — Demo",
+    organisation: "Municipal Administration — Demo",
   },
   admin: {
     role: "admin",
-    label: "Administrator",
-    organisation: "NagrikBol Administration (Demo)",
+    label: "Municipal Administrator — Demo",
+    organisation: "Municipal Administration — Demo",
   },
 };
 
@@ -69,7 +94,7 @@ interface RoleContextValue {
   authenticated: boolean;
   loading: boolean;
   refreshSession: () => Promise<ClientSession | null>;
-  setRole: (role: DemoRole) => Promise<{ ok: boolean; error?: string }>;
+  setRole: (role: DemoRole, userId?: string) => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
 }
 
@@ -124,12 +149,12 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
     void refreshSession();
   }, [refreshSession]);
 
-  async function setRole(next: DemoRole): Promise<{ ok: boolean; error?: string }> {
+  async function setRole(next: DemoRole, userId?: string): Promise<{ ok: boolean; error?: string }> {
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role: next }),
+        body: JSON.stringify({ role: next, userId }),
       });
       const raw = await res.text();
       let data: { session?: ClientSession; error?: string } = {};

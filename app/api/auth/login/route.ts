@@ -4,6 +4,7 @@ import {
   checkRateLimit,
   createSessionRecord,
   getUserByEmail,
+  getUserById,
   reassignCitizenComplaints,
   recordAuditLog,
 } from "@/lib/db";
@@ -26,42 +27,79 @@ import { DEMO_ROLES } from "@/lib/types";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const ORG_BY_ROLE: Record<string, { name: string; orgId: string | null; organisation: string }> = {
-  citizen: { name: "Citizen User", orgId: null, organisation: "Personal Device (Citizen)" },
+const ORG_BY_ROLE: Record<string, { userId: string; name: string; orgId: string | null; organisation: string }> = {
+  citizen: { userId: "demo-citizen", name: "Citizen User (Demo)", orgId: null, organisation: "Personal Device (Citizen)" },
   municipal: {
-    name: "Municipal Officer",
-    orgId: "ORG-MUNI-PUNE",
-    organisation: "Pune Municipal Works & Sanitation (Demo)",
+    userId: "auth-ward-vashi",
+    name: "Vashi Ward Officer — Demo",
+    orgId: "ORG-MUNI-VASHI",
+    organisation: "Municipal Administration — Demo",
+  },
+  zone_supervisor: {
+    userId: "auth-zone-vashi",
+    name: "Zone Supervisor — Demo",
+    orgId: "ORG-MUNI-VASHI",
+    organisation: "Municipal Administration — Demo",
+  },
+  officer: {
+    userId: "auth-ward-vashi",
+    name: "Vashi Ward Officer — Demo",
+    orgId: "ORG-MUNI-VASHI",
+    organisation: "Municipal Administration — Demo",
+  },
+  area_officer: {
+    userId: "auth-area-vashinaka",
+    name: "Vashi Naka Area Officer — Demo",
+    orgId: "ORG-LOCAL-VASHINAKA",
+    organisation: "Vashi Naka Area Office (Demo)",
+  },
+  field_supervisor: {
+    userId: "auth-road-sup",
+    name: "Road Maintenance Supervisor — Demo",
+    orgId: "ORG-LOCAL-VASHINAKA",
+    organisation: "Vashi Naka Area Office (Demo)",
+  },
+  field_worker: {
+    userId: "auth-field-1",
+    name: "Field Worker 1 — Demo",
+    orgId: "ORG-LOCAL-VASHINAKA",
+    organisation: "Vashi Naka Area Office (Demo)",
   },
   ngo: {
-    name: "NGO Coordinator",
+    userId: "auth-ngo-1",
+    name: "NGO Coordinator — Demo",
     orgId: "ORG-NGO-JANAWAAZ",
     organisation: "JanAwaaz Civic Watch NGO (Demo)",
   },
-  officer: {
-    name: "Ward Field Officer",
-    orgId: "ORG-MUNI-PUNE",
-    organisation: "Pune Municipal Works & Sanitation (Demo)",
+  ngo_member: {
+    userId: "auth-ngo-member-1",
+    name: "NGO Field Member — Demo",
+    orgId: "ORG-NGO-JANAWAAZ",
+    organisation: "JanAwaaz Civic Watch NGO (Demo)",
   },
   supervisor: {
-    name: "Ward Supervisor",
+    userId: "auth-sup-1",
+    name: "Zone Supervisor — Demo",
     orgId: "ORG-OVERSIGHT-PUNE",
-    organisation: "Pune Civic Oversight Office (Demo)",
+    organisation: "Zone & Civic Oversight Office (Demo)",
   },
   org_admin: {
-    name: "Organisation Admin",
+    userId: "auth-orgadmin-1",
+    name: "Organisation Admin — Demo",
     orgId: "ORG-MUNI-PUNE",
     organisation: "Pune Municipal Works & Sanitation (Demo)",
   },
   system_admin: {
-    name: "System Administrator",
+    userId: "auth-sysadmin-1",
+    name: "Municipal Administrator — Demo",
     orgId: "ORG-ADMIN",
-    organisation: "NagrikBol Administration (Demo)",
+    organisation: "Municipal Administration — Demo",
   },
   admin: {
-    name: "Platform Admin",
+    userId: "auth-sysadmin-1",
+    name: "Municipal Administrator — Demo",
     orgId: "ORG-ADMIN",
-    organisation: "NagrikBol Administration (Demo)",
+    organisation: "Municipal Administration — Demo",
   },
 };
 
@@ -216,40 +254,53 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid credentials or role." }, { status: 400 });
   }
 
-  const defaults = ORG_BY_ROLE[role] ?? ORG_BY_ROLE.citizen;
-  const organisation =
-    typeof payload.organisation === "string" && payload.organisation.trim().length >= 3
+  const requestedUserId =
+    typeof (payload as { userId?: unknown }).userId === "string"
+      ? (payload as { userId: string }).userId.trim()
+      : null;
+  const targetDbUser = requestedUserId ? getUserById(requestedUserId) : null;
+
+  const effectiveRole: AuthRole = targetDbUser
+    ? (targetDbUser.role as AuthRole)
+    : role;
+  const defaults = ORG_BY_ROLE[effectiveRole] ?? ORG_BY_ROLE.citizen;
+  const organisation = targetDbUser?.organisation_name
+    ? targetDbUser.organisation_name
+    : typeof payload.organisation === "string" && payload.organisation.trim().length >= 3
       ? payload.organisation.trim().slice(0, 120)
       : defaults.organisation;
-  const userId = `demo-${role}`;
+  const userId = targetDbUser ? targetDbUser.id : defaults.userId;
+  const userName = targetDbUser ? targetDbUser.full_name : defaults.name;
+  const orgId = targetDbUser ? targetDbUser.org_id : defaults.orgId;
 
   const token = createSessionToken({
     userId,
-    role,
-    orgId: defaults.orgId,
+    role: effectiveRole,
+    orgId,
     organisation,
-    name: defaults.name,
+    assignedWard: targetDbUser?.assigned_ward ?? null,
+    name: userName,
   });
   const parsed = verifySessionToken(token);
   if (parsed) {
     createSessionRecord({
       nonce: parsed.nonce,
       userId,
-      role,
-      orgId: defaults.orgId,
+      role: effectiveRole,
+      orgId,
       expiresAt: parsed.exp,
     });
   }
 
   recordAuditLog({
-    actor: defaults.name,
-    role,
+    actor: userName,
+    role: effectiveRole,
     action: "demo_session_login",
     details: organisation,
   });
 
   const response = NextResponse.json({
-    session: { userId, role, orgId: defaults.orgId, organisation, name: defaults.name },
+    session: { userId, role: effectiveRole, orgId, organisation, name: userName },
   });
   response.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true,

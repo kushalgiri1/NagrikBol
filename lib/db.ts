@@ -107,6 +107,9 @@ type Row = {
   safety_risk: number | null;
   assignment_status: AssignmentStatus | null;
   rejection_reason: string | null;
+  escalated_to_user_id: string | null;
+  accepted_at: string | null;
+  first_progress_at: string | null;
   history: string | null;
   created_at: string;
   updated_at: string;
@@ -304,6 +307,9 @@ function toComplaint(row: Row): Complaint {
     safety_risk: Boolean(row.safety_risk),
     assignment_status: row.assignment_status ?? "unassigned",
     rejection_reason: row.rejection_reason ?? null,
+    escalated_to_user_id: row.escalated_to_user_id ?? null,
+    accepted_at: row.accepted_at ?? null,
+    first_progress_at: row.first_progress_at ?? null,
     history,
   };
 }
@@ -431,6 +437,20 @@ function init(): SqliteDb {
     "ALTER TABLE escalations ADD COLUMN next_action_required TEXT",
     "ALTER TABLE escalations ADD COLUMN deadline_at TEXT",
     "ALTER TABLE escalations ADD COLUMN requested_by TEXT",
+    "ALTER TABLE escalations ADD COLUMN escalated_to_user_id TEXT",
+    "ALTER TABLE escalations ADD COLUMN previous_officer_id TEXT",
+    "ALTER TABLE complaints ADD COLUMN escalated_to_user_id TEXT",
+    "ALTER TABLE complaints ADD COLUMN accepted_at TEXT",
+    "ALTER TABLE complaints ADD COLUMN first_progress_at TEXT",
+    "ALTER TABLE users ADD COLUMN supervisor_id TEXT",
+    "ALTER TABLE users ADD COLUMN team_id TEXT",
+    "ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE users ADD COLUMN permissions TEXT",
+    "ALTER TABLE organisations ADD COLUMN parent_org_id TEXT",
+    "ALTER TABLE organisations ADD COLUMN jurisdiction TEXT",
+    "ALTER TABLE organisations ADD COLUMN supervisor_id TEXT",
+    "ALTER TABLE organisations ADD COLUMN active INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE organisations ADD COLUMN delegated_categories TEXT",
   ];
   for (const sql of migrations) {
     try {
@@ -581,6 +601,19 @@ function init(): SqliteDb {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS teams (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      org_id TEXT NOT NULL,
+      department_id TEXT,
+      jurisdiction TEXT NOT NULL DEFAULT 'All',
+      supervisor_id TEXT,
+      supervisor_name TEXT,
+      categories TEXT NOT NULL DEFAULT '[]',
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS wards (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -631,19 +664,20 @@ function init(): SqliteDb {
 function seedAuth(db: SqliteDb) {
   const now = new Date().toISOString();
   const orgs = [
-    ["ORG-MUNI-PUNE", "Pune Municipal Works & Sanitation (Demo)", "municipal"],
-    ["ORG-LOCAL-VASHINAKA", "Vashi Naka Local Ward Office, Mumbai (Demo)", "municipal"],
-    ["ORG-LOCAL-KOTHRUD", "Kothrud Local Ward Office, Pune (Demo)", "municipal"],
-    ["ORG-LOCAL-THANE", "Thane West Local Civic Office (Demo)", "municipal"],
-    ["ORG-NGO-JANAWAAZ", "JanAwaaz Civic Watch NGO (Demo)", "ngo"],
-    ["ORG-NGO-SAHYADRI", "Sahyadri Neighbourhood Care NGO (Demo)", "ngo"],
-    ["ORG-OVERSIGHT-PUNE", "Maharashtra Civic Oversight Office (Demo)", "supervisor"],
-    ["ORG-ADMIN", "NagrikBol Municipal Administration (Demo)", "admin"],
+    ["ORG-MUNI-VASHI", "Municipal Administration — Demo", "municipal", null, "Vashi Zone"],
+    ["ORG-LOCAL-VASHINAKA", "Vashi Naka Area Office (Demo)", "municipal", "ORG-MUNI-VASHI", "Vashi Naka"],
+    ["ORG-MUNI-PUNE", "Pune Municipal Works & Sanitation (Demo)", "municipal", null, "Pune"],
+    ["ORG-LOCAL-KOTHRUD", "Kothrud Local Ward Office, Pune (Demo)", "municipal", "ORG-MUNI-PUNE", "Kothrud"],
+    ["ORG-LOCAL-THANE", "Thane West Local Civic Office (Demo)", "municipal", null, "Thane West"],
+    ["ORG-NGO-JANAWAAZ", "JanAwaaz Civic Watch NGO (Demo)", "ngo", "ORG-MUNI-VASHI", "Vashi Naka"],
+    ["ORG-NGO-SAHYADRI", "Sahyadri Neighbourhood Care NGO (Demo)", "ngo", "ORG-MUNI-PUNE", "Deccan"],
+    ["ORG-OVERSIGHT-PUNE", "Zone & Civic Oversight Office (Demo)", "supervisor", null, "All Zones"],
+    ["ORG-ADMIN", "NagrikBol Municipal Administration (Demo)", "admin", null, "All"],
   ];
-  for (const [id, name, type] of orgs) {
+  for (const [id, name, type, parentOrgId, jurisdiction] of orgs) {
     db.prepare(
-      "INSERT OR IGNORE INTO organisations (id, name, type, created_at) VALUES (?, ?, ?, ?)",
-    ).run(id, name, type, now);
+      "INSERT OR IGNORE INTO organisations (id, name, type, parent_org_id, jurisdiction, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)",
+    ).run(id, name, type, parentOrgId, jurisdiction, now);
   }
 
   db.prepare(
@@ -653,12 +687,12 @@ function seedAuth(db: SqliteDb) {
   ).run(now);
 
   const departments = [
-    ["DEPT-ROADS", "Roads & Footpaths Engineering", "pothole", "ORG-MUNI-PUNE", "auth-sup-1", "Rajesh Patil"],
-    ["DEPT-SANITATION", "Solid Waste & Sanitation Wing", "garbage", "ORG-MUNI-PUNE", "auth-sup-1", "Rajesh Patil"],
-    ["DEPT-WATER", "Water Supply & Pipeline Maintenance", "water", "ORG-MUNI-PUNE", "auth-sup-1", "Rajesh Patil"],
-    ["DEPT-DRAINAGE", "Stormwater & Sewerage Maintenance", "drainage", "ORG-MUNI-PUNE", "auth-sup-1", "Rajesh Patil"],
-    ["DEPT-ELECTRICAL", "Street Lighting & Electrical Cell", "streetlight", "ORG-MUNI-PUNE", "auth-sup-1", "Rajesh Patil"],
-    ["DEPT-GENERAL", "General Civic Response Cell", "other", "ORG-MUNI-PUNE", "auth-sup-1", "Rajesh Patil"],
+    ["DEPT-ROADS", "Road Maintenance Department", "pothole", "ORG-LOCAL-VASHINAKA", "auth-road-sup", "Road Maintenance Supervisor — Demo"],
+    ["DEPT-SANITATION", "Waste Management Department", "garbage", "ORG-LOCAL-VASHINAKA", "auth-waste-sup", "Waste Management Supervisor — Demo"],
+    ["DEPT-WATER", "Water and Drainage Department", "water", "ORG-LOCAL-VASHINAKA", "auth-water-officer", "Water and Drainage Officer — Demo"],
+    ["DEPT-DRAINAGE", "Stormwater & Sewerage Maintenance", "drainage", "ORG-LOCAL-VASHINAKA", "auth-water-officer", "Water and Drainage Officer — Demo"],
+    ["DEPT-ELECTRICAL", "Streetlight Maintenance Department", "streetlight", "ORG-LOCAL-VASHINAKA", "auth-area-vashinaka", "Vashi Naka Area Officer — Demo"],
+    ["DEPT-GENERAL", "General Civic Response Cell", "other", "ORG-MUNI-VASHI", "auth-ward-vashi", "Vashi Ward Officer — Demo"],
   ];
   for (const [id, name, category, orgId, supId, supName] of departments) {
     db.prepare(
@@ -666,8 +700,21 @@ function seedAuth(db: SqliteDb) {
     ).run(id, name, category, orgId, supId, supName, now);
   }
 
+  const teams = [
+    ["TEAM-ROAD-VASHI", "Road Maintenance Team (Demo)", "ORG-LOCAL-VASHINAKA", "DEPT-ROADS", "Vashi Naka", "auth-road-sup", "Road Maintenance Supervisor — Demo", '["pothole"]'],
+    ["TEAM-WATER-VASHI", "Water and Drainage Team (Demo)", "ORG-LOCAL-VASHINAKA", "DEPT-WATER", "Vashi Naka", "auth-water-officer", "Water and Drainage Officer — Demo", '["water","drainage"]'],
+    ["TEAM-WASTE-VASHI", "Waste Management Team (Demo)", "ORG-LOCAL-VASHINAKA", "DEPT-SANITATION", "Vashi Naka", "auth-waste-sup", "Waste Management Supervisor — Demo", '["garbage"]'],
+    ["TEAM-LIGHT-VASHI", "Streetlight Maintenance Team (Demo)", "ORG-LOCAL-VASHINAKA", "DEPT-ELECTRICAL", "Vashi Naka", "auth-area-vashinaka", "Vashi Naka Area Officer — Demo", '["streetlight"]'],
+  ];
+  for (const [id, name, orgId, deptId, jurisdiction, supId, supName, cats] of teams) {
+    db.prepare(
+      "INSERT OR IGNORE INTO teams (id, name, org_id, department_id, jurisdiction, supervisor_id, supervisor_name, categories, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
+    ).run(id, name, orgId, deptId, jurisdiction, supId, supName, cats, now);
+  }
+
   const wards = [
-    ["WARD-VASHINAKA", "Vashi Naka", "Mumbai M-East Zone"],
+    ["WARD-VASHINAKA", "Vashi Naka", "Vashi Zone"],
+    ["WARD-VASHI", "Vashi Sector 1–17", "Vashi Zone"],
     ["WARD-KOTHRUD", "Kothrud", "Pune West Zone"],
     ["WARD-DECCAN", "Deccan Gymkhana", "Pune Central Zone"],
     ["WARD-HADAPSAR", "Hadapsar", "Pune East Zone"],
@@ -683,84 +730,40 @@ function seedAuth(db: SqliteDb) {
 
   // Only seed demo authority accounts when NAGRIKBOL_DEMO_MODE !== 'false'
   if (process.env.NAGRIKBOL_DEMO_MODE === "false") return;
-  const authCount = db
-    .prepare("SELECT COUNT(*) as c FROM users WHERE role != 'citizen'")
-    .get() as { c: number };
-  if (authCount.c > 0) return;
 
   const demoPassword =
     process.env.NAGRIKBOL_DEMO_PASSWORD?.trim() || crypto.randomBytes(18).toString("base64url");
   const pwHash = hashPassword(demoPassword);
 
-  const demoUsers = [
-    [
-      "auth-muni-1",
-      "Aarav Kulkarni",
-      "officer@punecivic.demo",
-      "9800000001",
-      pwHash,
-      "officer",
-      "ORG-MUNI-PUNE",
-      "Pune Municipal Works & Sanitation (Demo)",
-      "Ward Field Officer",
-      "Kothrud",
-    ],
-    [
-      "auth-ngo-1",
-      "Meera Deshmukh",
-      "ngo@janawaaz.demo",
-      "9800000002",
-      pwHash,
-      "ngo",
-      "ORG-NGO-JANAWAAZ",
-      "JanAwaaz Civic Watch NGO (Demo)",
-      "Civic Coordinator",
-      "Deccan",
-    ],
-    [
-      "auth-sup-1",
-      "Rajesh Patil",
-      "supervisor@punecivic.demo",
-      "9800000003",
-      pwHash,
-      "supervisor",
-      "ORG-OVERSIGHT-PUNE",
-      "Pune Civic Oversight Office (Demo)",
-      "Zonal Supervisor",
-      "All Wards",
-    ],
-    [
-      "auth-orgadmin-1",
-      "Priya Joshi",
-      "orgadmin@punecivic.demo",
-      "9800000004",
-      pwHash,
-      "org_admin",
-      "ORG-MUNI-PUNE",
-      "Pune Municipal Works & Sanitation (Demo)",
-      "Organisation Admin",
-      "All Wards",
-    ],
-    [
-      "auth-sysadmin-1",
-      "System Admin",
-      "admin@nagrikbol.demo",
-      "9800000005",
-      pwHash,
-      "system_admin",
-      "ORG-ADMIN",
-      "NagrikBol Administration (Demo)",
-      "System Administrator",
-      "All",
-    ],
+  const demoUsers: Array<[string, string, string, string, string, string, string, string, string, string, string | null, string | null]> = [
+    ["auth-sysadmin-1", "Municipal Administrator — Demo", "admin@nagrikbol.demo", "9800000005", pwHash, "admin", "ORG-ADMIN", "Municipal Administration — Demo", "Municipal Administrator (Demo)", "All", null, null],
+    ["auth-zone-vashi", "Zone Supervisor — Demo", "zone.vashi@nagrikbol.demo", "9800000010", pwHash, "zone_supervisor", "ORG-MUNI-VASHI", "Municipal Administration — Demo", "Zone Supervisor (Demo)", "Vashi Zone", "auth-sysadmin-1", null],
+    ["auth-ward-vashi", "Vashi Ward Officer — Demo", "ward.vashi@nagrikbol.demo", "9800000011", pwHash, "officer", "ORG-MUNI-VASHI", "Municipal Administration — Demo", "Vashi Ward Officer (Demo)", "Vashi", "auth-zone-vashi", null],
+    ["auth-area-vashinaka", "Vashi Naka Area Officer — Demo", "area.vashinaka@nagrikbol.demo", "9800000012", pwHash, "area_officer", "ORG-LOCAL-VASHINAKA", "Vashi Naka Area Office (Demo)", "Vashi Naka Area Officer (Demo)", "Vashi Naka", "auth-ward-vashi", null],
+    ["auth-road-sup", "Road Maintenance Supervisor — Demo", "road.sup@nagrikbol.demo", "9800000013", pwHash, "field_supervisor", "ORG-LOCAL-VASHINAKA", "Vashi Naka Area Office (Demo)", "Road Maintenance Supervisor (Demo)", "Vashi Naka", "auth-area-vashinaka", "TEAM-ROAD-VASHI"],
+    ["auth-field-1", "Field Worker 1 — Demo", "field1@nagrikbol.demo", "9800000014", pwHash, "field_worker", "ORG-LOCAL-VASHINAKA", "Vashi Naka Area Office (Demo)", "Road Field Worker 1 (Demo)", "Vashi Naka", "auth-road-sup", "TEAM-ROAD-VASHI"],
+    ["auth-field-2", "Field Worker 2 — Demo", "field2@nagrikbol.demo", "9800000015", pwHash, "field_worker", "ORG-LOCAL-VASHINAKA", "Vashi Naka Area Office (Demo)", "Road Field Worker 2 (Demo)", "Vashi Naka", "auth-road-sup", "TEAM-ROAD-VASHI"],
+    ["auth-water-officer", "Water and Drainage Officer — Demo", "water.vashi@nagrikbol.demo", "9800000016", pwHash, "area_officer", "ORG-LOCAL-VASHINAKA", "Vashi Naka Area Office (Demo)", "Water and Drainage Officer (Demo)", "Vashi Naka", "auth-ward-vashi", "TEAM-WATER-VASHI"],
+    ["auth-waste-sup", "Waste Management Supervisor — Demo", "waste.vashi@nagrikbol.demo", "9800000017", pwHash, "field_supervisor", "ORG-LOCAL-VASHINAKA", "Vashi Naka Area Office (Demo)", "Waste Management Supervisor (Demo)", "Vashi Naka", "auth-ward-vashi", "TEAM-WASTE-VASHI"],
+    ["auth-ngo-1", "NGO Coordinator — Demo", "ngo@janawaaz.demo", "9800000002", pwHash, "ngo", "ORG-NGO-JANAWAAZ", "JanAwaaz Civic Watch NGO (Demo)", "NGO Coordinator (Demo)", "Vashi Naka", "auth-ward-vashi", null],
+    ["auth-ngo-member-1", "NGO Field Member — Demo", "ngo.member@janawaaz.demo", "9800000018", pwHash, "ngo_member", "ORG-NGO-JANAWAAZ", "JanAwaaz Civic Watch NGO (Demo)", "NGO Field Member (Demo)", "Vashi Naka", "auth-ngo-1", null],
+    ["auth-muni-1", "Aarav Kulkarni — Demo", "officer@punecivic.demo", "9800000001", pwHash, "officer", "ORG-MUNI-PUNE", "Pune Municipal Works & Sanitation (Demo)", "Ward Field Officer (Demo)", "Kothrud", "auth-sup-1", null],
+    ["auth-sup-1", "Rajesh Patil — Demo", "supervisor@punecivic.demo", "9800000003", pwHash, "supervisor", "ORG-OVERSIGHT-PUNE", "Zone & Civic Oversight Office (Demo)", "Zonal Supervisor (Demo)", "All Wards", "auth-sysadmin-1", null],
+    ["auth-orgadmin-1", "Priya Joshi — Demo", "orgadmin@punecivic.demo", "9800000004", pwHash, "org_admin", "ORG-MUNI-PUNE", "Pune Municipal Works & Sanitation (Demo)", "Organisation Admin (Demo)", "All Wards", "auth-sysadmin-1", null],
   ];
 
-  for (const u of demoUsers) {
+  for (const [id, name, email, mobile, hash, role, orgId, orgName, designation, ward, supId, teamId] of demoUsers) {
     db.prepare(
       `INSERT OR IGNORE INTO users
-        (id, full_name, email, mobile, password_hash, role, org_id, organisation_name, designation, assigned_ward, preferred_language, email_verified, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'en', 1, ?, ?)`,
-    ).run(...u, now, now);
+        (id, full_name, email, mobile, password_hash, role, org_id, organisation_name, designation, assigned_ward, supervisor_id, team_id, active, preferred_language, email_verified, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'en', 1, ?, ?)`,
+    ).run(id, name, email, mobile, hash, role, orgId, orgName, designation, ward, supId, teamId, now, now);
+    if (supId) {
+      db.prepare("UPDATE users SET supervisor_id = COALESCE(supervisor_id, ?) WHERE id = ?").run(supId, id);
+    }
+    if (teamId) {
+      db.prepare("UPDATE users SET team_id = COALESCE(team_id, ?) WHERE id = ?").run(teamId, id);
+    }
   }
 }
 
@@ -1303,7 +1306,23 @@ export function addNotification(input: {
     );
 }
 
-export function listNotifications(recipientId?: string, limit = 30) {
+export function listNotifications(recipientId?: string | string[], limit = 30) {
+  if (Array.isArray(recipientId)) {
+    const clean = recipientId.filter((x) => typeof x === "string" && x.length > 0);
+    if (clean.length === 0) return [];
+    const placeholders = clean.map(() => "?").join(", ");
+    return getDb()
+      .prepare(`SELECT * FROM notifications WHERE recipient_id IN (${placeholders}) ORDER BY id DESC LIMIT ?`)
+      .all(...clean, limit) as Array<{
+      id: number;
+      recipient_id: string;
+      complaint_id: string;
+      event_type: string;
+      message: string;
+      is_read: number;
+      created_at: string;
+    }>;
+  }
   if (recipientId) {
     return getDb()
       .prepare("SELECT * FROM notifications WHERE recipient_id = ? ORDER BY id DESC LIMIT ?")
@@ -1604,14 +1623,18 @@ export function createUserRecord(input: {
   assignedWard?: string | null;
   preferredLanguage?: string;
   emailVerified?: boolean;
+  supervisorId?: string | null;
+  teamId?: string | null;
+  active?: boolean;
+  permissions?: string | null;
 }): UserRecord {
   const now = new Date().toISOString();
   const id = input.id || `usr-${crypto.randomUUID()}`;
   getDb()
     .prepare(
       `INSERT INTO users
-        (id, full_name, email, mobile, password_hash, role, org_id, organisation_name, designation, assigned_ward, preferred_language, email_verified, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, full_name, email, mobile, password_hash, role, org_id, organisation_name, designation, assigned_ward, supervisor_id, team_id, active, permissions, preferred_language, email_verified, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -1624,6 +1647,10 @@ export function createUserRecord(input: {
       input.organisationName ?? null,
       input.designation ?? null,
       input.assignedWard ?? null,
+      input.supervisorId ?? null,
+      input.teamId ?? null,
+      input.active === false ? 0 : 1,
+      input.permissions ?? null,
       input.preferredLanguage ?? "en",
       input.emailVerified ? 1 : 0,
       now,
@@ -1839,6 +1866,80 @@ export function listOrganisations() {
 }
 
 // ── Structured Work Assignments ──────────────────────────────────────────────
+export function listTeams(orgId?: string): Array<{
+  id: string;
+  name: string;
+  org_id: string;
+  department_id: string | null;
+  jurisdiction: string;
+  supervisor_id: string | null;
+  supervisor_name: string | null;
+  categories: string;
+  active: number;
+  created_at: string;
+}> {
+  if (orgId) {
+    return getDb()
+      .prepare("SELECT * FROM teams WHERE org_id = ? ORDER BY name ASC")
+      .all(orgId) as Array<{
+      id: string;
+      name: string;
+      org_id: string;
+      department_id: string | null;
+      jurisdiction: string;
+      supervisor_id: string | null;
+      supervisor_name: string | null;
+      categories: string;
+      active: number;
+      created_at: string;
+    }>;
+  }
+  return getDb()
+    .prepare("SELECT * FROM teams ORDER BY name ASC")
+    .all() as Array<{
+    id: string;
+    name: string;
+    org_id: string;
+    department_id: string | null;
+    jurisdiction: string;
+    supervisor_id: string | null;
+    supervisor_name: string | null;
+    categories: string;
+    active: number;
+    created_at: string;
+  }>;
+}
+
+export function createTeam(input: {
+  name: string;
+  orgId: string;
+  departmentId?: string | null;
+  jurisdiction?: string;
+  supervisorId?: string | null;
+  supervisorName?: string | null;
+  categories?: string[];
+}) {
+  const id = `TEAM-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+  const now = new Date().toISOString();
+  getDb()
+    .prepare(
+      `INSERT INTO teams (id, name, org_id, department_id, jurisdiction, supervisor_id, supervisor_name, categories, active, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+    )
+    .run(
+      id,
+      input.name,
+      input.orgId,
+      input.departmentId ?? null,
+      input.jurisdiction || "All",
+      input.supervisorId ?? null,
+      input.supervisorName ?? null,
+      JSON.stringify(input.categories ?? []),
+      now,
+    );
+  return { id, name: input.name, org_id: input.orgId, created_at: now };
+}
+
 export function createAssignment(input: {
   complaintId: string;
   orgId: string | null;
@@ -1932,6 +2033,8 @@ export function createAssignment(input: {
       rejection_reason = ?,
       expected_completion_at = COALESCE(?, expected_completion_at),
       acknowledged_at = COALESCE(acknowledged_at, ?),
+      accepted_at = CASE WHEN ? = 'accepted' THEN COALESCE(accepted_at, ?) ELSE accepted_at END,
+      first_progress_at = CASE WHEN ? = 'in_progress' THEN COALESCE(first_progress_at, ?) ELSE first_progress_at END,
       next_action_required = ?,
       history = ?,
       updated_at = ?
@@ -1949,6 +2052,10 @@ export function createAssignment(input: {
     input.rejectionReason ?? null,
     input.expectedCompletionAt ?? null,
     now,
+    input.status,
+    now,
+    input.status,
+    now,
     input.status === "rejected"
       ? "Supervisor review & reassignment required"
       : input.status === "in_progress"
@@ -1959,12 +2066,45 @@ export function createAssignment(input: {
     input.complaintId,
   );
 
+  // Notify citizen
   addNotification({
     recipientId: existing.citizen_id,
     complaintId: input.complaintId,
     eventType: input.status === "transferred" ? "complaint_reassigned" : "complaint_assigned",
     message: `${actionSummary} (${input.complaintId}).`,
   });
+
+  // Notify newly assigned officer / team (Phase 5 mandatory assignment notification)
+  if (input.teamOrOfficerId && input.teamOrOfficerId !== input.assignedById) {
+    addNotification({
+      recipientId: input.teamOrOfficerId,
+      complaintId: input.complaintId,
+      eventType: "task_assigned",
+      message: `New work assigned to you: ${existing.category} complaint (${input.complaintId}) at ${existing.location} by ${input.assignedByName}.`,
+    });
+  }
+  if (input.orgName && input.status !== "accepted" && input.status !== "in_progress") {
+    addNotification({
+      recipientId: input.orgName,
+      complaintId: input.complaintId,
+      eventType: "task_assigned",
+      message: `New work assigned: ${existing.category} (${input.complaintId}) at ${existing.location} -> ${input.teamOrOfficerName || input.departmentName || input.orgName}.`,
+    });
+  }
+
+  // Notify previous assignee on reassignment/transfer
+  if (
+    existing.assigned_officer_id &&
+    input.teamOrOfficerId &&
+    existing.assigned_officer_id !== input.teamOrOfficerId
+  ) {
+    addNotification({
+      recipientId: existing.assigned_officer_id,
+      complaintId: input.complaintId,
+      eventType: "task_reassigned",
+      message: `Complaint ${input.complaintId} was reassigned by ${input.assignedByName} to ${input.teamOrOfficerName || input.orgName}.`,
+    });
+  }
 
   return getComplaint(input.complaintId);
 }
@@ -1974,6 +2114,73 @@ export function listAssignments(complaintId: string): ComplaintAssignment[] {
     .prepare("SELECT * FROM complaint_assignments WHERE complaint_id = ? ORDER BY id DESC")
     .all(complaintId) as ComplaintAssignment[];
   return rows.map((r) => ({ ...r }));
+}
+
+export function findNextHigherAuthority(input: {
+  complaintId: string;
+  currentOfficerId: string | null;
+  currentOrgId: string | null;
+  requestedBy?: string | null;
+}): { userId: string; name: string; role: string; orgId: string | null } | null {
+  const db = getDb();
+  const priorEscalatedRows = db
+    .prepare("SELECT escalated_to_user_id FROM escalations WHERE complaint_id = ? AND escalated_to_user_id IS NOT NULL")
+    .all(input.complaintId) as Array<{ escalated_to_user_id: string }>;
+  const excluded = new Set<string>(priorEscalatedRows.map((r) => r.escalated_to_user_id));
+  if (input.currentOfficerId) excluded.add(input.currentOfficerId);
+  if (input.requestedBy) excluded.add(input.requestedBy);
+
+  type UserNode = {
+    id: string;
+    full_name: string;
+    role: string;
+    org_id: string | null;
+    supervisor_id: string | null;
+    active: number | null;
+  };
+
+  // 1. Walk up supervisor_id chain from currentOfficerId
+  let cursorId = input.currentOfficerId;
+  const visited = new Set<string>();
+  while (cursorId && !visited.has(cursorId)) {
+    visited.add(cursorId);
+    const current = db
+      .prepare("SELECT id, full_name, role, org_id, supervisor_id, active FROM users WHERE id = ?")
+      .get(cursorId) as UserNode | undefined;
+    const supId = current?.supervisor_id;
+    if (!supId) break;
+    const sup = db
+      .prepare("SELECT id, full_name, role, org_id, supervisor_id, active FROM users WHERE id = ?")
+      .get(supId) as UserNode | undefined;
+    if (sup && (sup.active ?? 1) === 1 && !excluded.has(sup.id)) {
+      return { userId: sup.id, name: sup.full_name, role: sup.role, orgId: sup.org_id };
+    }
+    cursorId = supId;
+  }
+
+  // 2. Fallback: find an active supervisor/zone_supervisor/admin in the hierarchy not in excluded
+  const candidates = db
+    .prepare(
+      `SELECT id, full_name, role, org_id, supervisor_id, active
+       FROM users
+       WHERE role IN ('supervisor', 'zone_supervisor', 'org_admin', 'admin', 'system_admin')
+         AND COALESCE(active, 1) = 1
+       ORDER BY CASE role
+         WHEN 'zone_supervisor' THEN 1
+         WHEN 'supervisor' THEN 2
+         WHEN 'org_admin' THEN 3
+         WHEN 'admin' THEN 4
+         ELSE 5
+       END ASC`,
+    )
+    .all() as UserNode[];
+
+  for (const cand of candidates) {
+    if (!excluded.has(cand.id)) {
+      return { userId: cand.id, name: cand.full_name, role: cand.role, orgId: cand.org_id };
+    }
+  }
+  return null;
 }
 
 // ── Escalation Workflow (Preserves History & Audit Trail) ────────────────────
@@ -1999,31 +2206,48 @@ export function escalateComplaint(input: {
     return { escalated: false, complaint: existing };
   }
 
+  const currentOfficerId = existing.escalated_to_user_id || existing.assigned_officer_id || null;
+  const resolvedHigher = findNextHigherAuthority({
+    complaintId: input.complaintId,
+    currentOfficerId,
+    currentOrgId: existing.assigned_org_id,
+    requestedBy: input.requestedBy,
+  });
+
+  // Never route back to the same responsible officer
+  const targetAuthorityLabel = resolvedHigher ? resolvedHigher.name : input.escalatedTo;
+  const targetUserId = resolvedHigher ? resolvedHigher.userId : null;
+
   const nowDate = new Date();
   const now = nowDate.toISOString();
   const fromAuthority =
-    existing.current_authority_level || existing.assigned_org || "Level 2 · Ward Officer";
+    existing.assigned_officer_name ||
+    existing.current_authority_level ||
+    existing.assigned_org ||
+    "Level 2 · Ward Officer";
   const deadlineAt = new Date(
     nowDate.getTime() + (input.deadlineHours ?? 24) * 3_600_000,
   ).toISOString();
   const nextAction =
     input.nextActionRequired ||
-    `Higher authority (${input.escalatedTo}) review and reassignment required`;
+    `Higher authority (${targetAuthorityLabel}) review and reassignment required`;
 
   db.prepare(
     `INSERT INTO escalations
-      (complaint_id, level, from_authority, escalated_to, reason, trigger_type, next_action_required, deadline_at, requested_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (complaint_id, level, from_authority, escalated_to, reason, trigger_type, next_action_required, deadline_at, requested_by, escalated_to_user_id, previous_officer_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     input.complaintId,
     input.targetLevel,
     fromAuthority,
-    input.escalatedTo,
+    targetAuthorityLabel,
     input.reason,
     input.triggerType,
     nextAction,
     deadlineAt,
     input.requestedBy,
+    targetUserId,
+    currentOfficerId,
     now,
   );
 
@@ -2033,7 +2257,7 @@ export function escalateComplaint(input: {
       timestamp: now,
       actor: input.requestedBy,
       role: (input.requestedByRole as DemoRole) || "system",
-      action: `Escalated to ${input.escalatedTo} (Level ${input.targetLevel})`,
+      action: `Escalated to ${targetAuthorityLabel} (Level ${input.targetLevel})`,
       note: input.reason,
     },
   ];
@@ -2047,6 +2271,7 @@ export function escalateComplaint(input: {
       escalation_level = ?,
       previous_authority = ?,
       current_authority_level = ?,
+      escalated_to_user_id = ?,
       escalation_reason = ?,
       next_action_required = ?,
       escalated_at = ?,
@@ -2058,7 +2283,8 @@ export function escalateComplaint(input: {
     nextStatus,
     input.targetLevel,
     fromAuthority,
-    input.escalatedTo,
+    targetAuthorityLabel,
+    targetUserId,
     input.reason,
     nextAction,
     now,
@@ -2072,14 +2298,23 @@ export function escalateComplaint(input: {
     recipientId: existing.citizen_id,
     complaintId: input.complaintId,
     eventType: "complaint_escalated",
-    message: `Your complaint ${input.complaintId} has been sent to a higher officer (${input.escalatedTo}) for action.`,
+    message: `Your complaint ${input.complaintId} has been sent to a higher officer (${targetAuthorityLabel}) because of: ${input.reason}`,
   });
+
+  if (targetUserId) {
+    addNotification({
+      recipientId: targetUserId,
+      complaintId: input.complaintId,
+      eventType: "escalation_received",
+      message: `Escalation L${input.targetLevel} assigned to you: ${input.complaintId} (${existing.category} at ${existing.location}) — ${input.reason}`,
+    });
+  }
 
   addNotification({
     recipientId: input.targetLevel >= 2 ? "admin" : "supervisor",
     complaintId: input.complaintId,
     eventType: "complaint_escalated",
-    message: `Escalation L${input.targetLevel}: ${input.complaintId} (${existing.category}) — ${input.reason}`,
+    message: `Escalation L${input.targetLevel}: ${input.complaintId} (${existing.category}) -> ${targetAuthorityLabel} — ${input.reason}`,
   });
 
   recordAuditLog({
@@ -2087,7 +2322,7 @@ export function escalateComplaint(input: {
     role: input.requestedByRole,
     action: `escalation_level_${input.targetLevel}`,
     targetId: input.complaintId,
-    details: `${input.triggerType}: ${input.reason}`,
+    details: `${input.triggerType} -> ${targetAuthorityLabel}: ${input.reason}`,
   });
 
   return { escalated: true, complaint: getComplaint(input.complaintId) };
@@ -2151,7 +2386,16 @@ export function overrideComplaintPriority(
   return getComplaint(id);
 }
 
-export function markAllNotificationsRead(recipientId: string) {
+export function markAllNotificationsRead(recipientId: string | string[]) {
+  if (Array.isArray(recipientId)) {
+    const clean = recipientId.filter((x) => typeof x === "string" && x.length > 0);
+    if (clean.length === 0) return;
+    const placeholders = clean.map(() => "?").join(", ");
+    getDb()
+      .prepare(`UPDATE notifications SET is_read = 1 WHERE recipient_id IN (${placeholders})`)
+      .run(...clean);
+    return;
+  }
   getDb()
     .prepare("UPDATE notifications SET is_read = 1 WHERE recipient_id = ?")
     .run(recipientId);
@@ -2160,13 +2404,37 @@ export function markAllNotificationsRead(recipientId: string) {
 export function createOrganisation(input: {
   name: string;
   type: "municipal" | "ngo" | "supervisor";
-}): { id: string; name: string; type: string; created_at: string } {
+  parentOrgId?: string | null;
+  jurisdiction?: string | null;
+  supervisorId?: string | null;
+  delegatedCategories?: string[] | null;
+  active?: boolean;
+}): { id: string; name: string; type: string; jurisdiction: string | null; created_at: string } {
   const id = `ORG-${input.type.toUpperCase()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
   const now = new Date().toISOString();
   getDb()
-    .prepare("INSERT INTO organisations (id, name, type, created_at) VALUES (?, ?, ?, ?)")
-    .run(id, input.name.trim(), input.type, now);
-  return { id, name: input.name.trim(), type: input.type, created_at: now };
+    .prepare(
+      `INSERT INTO organisations (id, name, type, parent_org_id, jurisdiction, supervisor_id, active, delegated_categories, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      id,
+      input.name.trim(),
+      input.type,
+      input.parentOrgId ?? null,
+      input.jurisdiction?.trim() || null,
+      input.supervisorId ?? null,
+      input.active === false ? 0 : 1,
+      input.delegatedCategories ? JSON.stringify(input.delegatedCategories) : null,
+      now,
+    );
+  return {
+    id,
+    name: input.name.trim(),
+    type: input.type,
+    jurisdiction: input.jurisdiction?.trim() || null,
+    created_at: now,
+  };
 }
 
 export function createDepartment(input: {
@@ -2208,8 +2476,15 @@ export function createWard(input: {
 export function listAuthorityStaff() {
   const rows = getDb()
     .prepare(
-      "SELECT id, full_name, email, role, org_id, organisation_name, designation, assigned_ward, created_at FROM users WHERE role != 'citizen' ORDER BY created_at DESC",
+      "SELECT id, full_name, email, role, org_id, organisation_name, designation, assigned_ward, supervisor_id, team_id, COALESCE(active, 1) as active, created_at FROM users WHERE role != 'citizen' ORDER BY created_at DESC",
     )
     .all() as Array<Record<string, unknown>>;
   return rows.map((r) => ({ ...r }));
+}
+
+export function resetDemoData(): void {
+  const db = getDb();
+  db.exec("DELETE FROM complaints WHERE citizen_id = 'demo-citizen'");
+  seed(db);
+  seedAuth(db);
 }

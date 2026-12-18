@@ -22,9 +22,12 @@ export function AdminHierarchyPanel({
 
   const [staffName, setStaffName] = useState("");
   const [staffEmail, setStaffEmail] = useState("");
-  const [staffRole, setStaffRole] = useState<"officer" | "supervisor" | "ngo">("officer");
-  const [staffOrgId, setStaffOrgId] = useState(organisations[0]?.id || "ORG-MUNI-PUNE");
+  const [staffRole, setStaffRole] = useState<string>("area_officer");
+  const [staffOrgId, setStaffOrgId] = useState(organisations[0]?.id || "ORG-LOCAL-VASHINAKA");
   const [staffWard, setStaffWard] = useState(wards[0]?.name || "");
+  const [teamName, setTeamName] = useState("");
+  const [teamJurisdiction, setTeamJurisdiction] = useState("Vashi Naka");
+  const [teamOrgId, setTeamOrgId] = useState(organisations[0]?.id || "ORG-LOCAL-VASHINAKA");
 
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -228,12 +231,16 @@ export function AdminHierarchyPanel({
               <div className="grid grid-cols-3 gap-2">
                 <select
                   value={staffRole}
-                  onChange={(e) => setStaffRole(e.target.value as "officer" | "supervisor" | "ngo")}
+                  onChange={(e) => setStaffRole(e.target.value)}
                   className="rounded-lg border border-hairline bg-paper px-2 py-2 text-xs text-ink"
                 >
+                  <option value="zone_supervisor">Zone Supervisor</option>
                   <option value="officer">Ward Officer</option>
-                  <option value="supervisor">Supervisor</option>
-                  <option value="ngo">NGO Member</option>
+                  <option value="area_officer">Area Officer</option>
+                  <option value="field_supervisor">Field Supervisor</option>
+                  <option value="field_worker">Field Worker</option>
+                  <option value="ngo">NGO Coordinator</option>
+                  <option value="ngo_member">NGO Field Member</option>
                 </select>
                 <select
                   value={staffOrgId}
@@ -280,6 +287,84 @@ export function AdminHierarchyPanel({
                 Add Staff Member
               </button>
             </div>
+          </div>
+
+          {/* Add Field Team */}
+          <div className="rounded-xl border border-hairline bg-cream/40 p-4">
+            <h3 className="text-xs font-bold uppercase tracking-[0.08em] text-navy">
+              Add Field Team
+            </h3>
+            <div className="mt-3 space-y-2.5">
+              <input
+                type="text"
+                value={teamName}
+                onChange={(e) => setTeamName(e.target.value)}
+                placeholder="e.g., Vashi Naka Road Maintenance Team"
+                className="w-full rounded-lg border border-hairline bg-paper px-3 py-2 text-xs text-ink"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={teamJurisdiction}
+                  onChange={(e) => setTeamJurisdiction(e.target.value)}
+                  placeholder="Jurisdiction (e.g., Vashi Naka)"
+                  className="rounded-lg border border-hairline bg-paper px-3 py-2 text-xs text-ink"
+                />
+                <select
+                  value={teamOrgId}
+                  onChange={(e) => setTeamOrgId(e.target.value)}
+                  className="rounded-lg border border-hairline bg-paper px-2.5 py-2 text-xs text-ink"
+                >
+                  {organisations.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void postHierarchy(
+                    {
+                      kind: "team",
+                      name: teamName,
+                      org_id: teamOrgId,
+                      jurisdiction: teamJurisdiction,
+                    },
+                    `Added field team: ${teamName}`,
+                  ).then(() => setTeamName(""))
+                }
+                className="btn-primary px-4 py-2 text-xs"
+              >
+                Add Team
+              </button>
+            </div>
+          </div>
+
+          {/* Demo Data Reset (Admin Only) */}
+          <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4">
+            <h3 className="text-xs font-bold uppercase tracking-[0.08em] text-amber-900">
+              Demo Environment Controls
+            </h3>
+            <p className="mt-1 text-xs text-amber-900/80">
+              Reset fictional DEMO sample complaints and re-sync the Vashi demonstration hierarchy
+              without touching real citizen complaints.
+            </p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void postHierarchy(
+                  { kind: "reset_demo" },
+                  "Demo sample data and Vashi hierarchy reset.",
+                )
+              }
+              className="mt-3 rounded-lg border border-amber-400 bg-paper px-4 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100"
+            >
+              Reset Demo Data
+            </button>
           </div>
         </div>
       </div>

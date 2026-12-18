@@ -27,8 +27,13 @@ export const DEMO_ROLES = [
   "citizen",
   "municipal",
   "ngo",
+  "ngo_member",
   "officer",
+  "area_officer",
   "supervisor",
+  "zone_supervisor",
+  "field_supervisor",
+  "field_worker",
   "org_admin",
   "system_admin",
   "admin",
@@ -73,6 +78,19 @@ export type AssignmentStatus =
   | "evidence_submitted"
   | "transferred";
 
+export interface Team {
+  id: string;
+  name: string;
+  org_id: string;
+  department_id: string | null;
+  jurisdiction: string;
+  supervisor_id: string | null;
+  supervisor_name: string | null;
+  categories: string;
+  active: number;
+  created_at: string;
+}
+
 export interface Department {
   id: string;
   name: string;
@@ -114,6 +132,8 @@ export interface EscalationRecord {
   next_action_required: string | null;
   deadline_at: string | null;
   requested_by: string | null;
+  escalated_to_user_id?: string | null;
+  previous_officer_id?: string | null;
   created_at: string;
 }
 
@@ -174,7 +194,7 @@ export interface Complaint {
   assigned_org_id: string | null;
   assigned_officer_id: string | null;
   assigned_officer_name: string | null;
-  assigned_role: "municipal" | "ngo" | "officer" | "supervisor" | "org_admin" | "system_admin" | "admin" | null;
+  assigned_role: string | null;
   progress_notes: string | null;
   authority_photos: string[];
   authority_resolved_at: string | null;
@@ -210,6 +230,9 @@ export interface Complaint {
   safety_risk?: boolean;
   assignment_status?: AssignmentStatus;
   rejection_reason?: string | null;
+  escalated_to_user_id?: string | null;
+  accepted_at?: string | null;
+  first_progress_at?: string | null;
   history: ComplaintHistoryEntry[];
   created_at: string;
   updated_at: string;

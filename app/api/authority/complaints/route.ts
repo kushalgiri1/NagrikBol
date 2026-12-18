@@ -4,10 +4,12 @@ import {
   complaintStats,
   getPolicyConfig,
   isSessionActive,
+  listAuthorityStaff,
   listComplaints,
   listDepartments,
   listEscalationsFull,
   listOrganisations,
+  listTeams,
   listWards,
 } from "@/lib/db";
 import { runEscalationCheck } from "@/lib/escalation";
@@ -133,6 +135,8 @@ export async function GET(request: NextRequest) {
         name: session.name,
       },
       departments: listDepartments(),
+      teams: listTeams(),
+      staff: listAuthorityStaff(),
       wards: listWards(),
       organisations: listOrganisations(),
       escalations: listEscalationsFull(),

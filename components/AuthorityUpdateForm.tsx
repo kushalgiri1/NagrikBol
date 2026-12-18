@@ -48,7 +48,7 @@ export function AuthorityUpdateForm({
   initialNote: string;
   initialProgressNotes: string;
   initialAssignedOrg: string;
-  initialAssignedRole: "municipal" | "ngo" | "officer" | "supervisor" | "org_admin" | "system_admin" | "admin" | null;
+  initialAssignedRole: string | null;
   initialPhotos: string[];
 }) {
   const router = useRouter();
