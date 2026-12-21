@@ -1,35 +1,45 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { DATA_DIR, isEphemeralStorageEnvironment } from "@/lib/security";
+import { isEphemeralStorageEnvironment } from "@/lib/security";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const row = getDb()
-      .prepare("SELECT COUNT(*) as count FROM complaints WHERE citizen_id != 'demo-citizen'")
-      .get() as { count: number };
+    const db = getDb();
+
+    // Verify essential tables and migrated columns exist
+    db.prepare("SELECT 1").get();
+    db.prepare("SELECT id, parent_org_id, jurisdiction, active FROM organisations LIMIT 1").all();
+    db.prepare("SELECT id, supervisor_id, team_id, active FROM users LIMIT 1").all();
+    db.prepare("SELECT id, escalated_to_user_id, accepted_at FROM complaints LIMIT 1").all();
+    db.prepare("SELECT id, escalated_to_user_id, previous_officer_id FROM escalations LIMIT 1").all();
+    db.prepare("SELECT id FROM teams LIMIT 1").all();
+
     const ephemeral = isEphemeralStorageEnvironment();
     return NextResponse.json(
       {
         ok: true,
+        status: "ready",
+        database: "connected",
+        migrations: "ready",
         storage: ephemeral ? "ephemeral_tmp" : "persistent_sqlite",
-        ephemeralWarning: ephemeral
-          ? "Running on serverless without a remote database; /tmp SQLite is ephemeral across invocations."
-          : null,
-        dataDir: DATA_DIR,
-        realComplaintsCount: row.count,
+        persistent: !ephemeral,
       },
-      { headers: { "Cache-Control": "no-store" } },
+      { status: 200, headers: { "Cache-Control": "no-store" } },
     );
   } catch (err) {
+    console.error("[health] Readiness check failed:", err);
     return NextResponse.json(
       {
         ok: false,
-        error: err instanceof Error ? err.message : "Database health check failed.",
+        status: "unavailable",
+        database: "error",
+        migrations: "incomplete",
+        error: "Database readiness check failed.",
       },
-      { status: 500 },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
     );
   }
 }

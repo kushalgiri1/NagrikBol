@@ -131,6 +131,13 @@ export function ReportFlow({
   const [stage, setStage] = useState<Stage>(
     initialLanguage || hasSelected ? "speak" : "language",
   );
+
+  useEffect(() => {
+    if (hasSelected && stage === "language" && !initialLanguage) {
+      setLang(globalLang);
+      setStage("speak");
+    }
+  }, [hasSelected, globalLang, initialLanguage, stage]);
   const [mode, setMode] = useState<Mode>(initialMode);
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
   const [awaitingReadBack, setAwaitingReadBack] = useState(false);

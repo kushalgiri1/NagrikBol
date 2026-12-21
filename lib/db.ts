@@ -388,79 +388,7 @@ function init(): SqliteDb {
       data TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
-  `);
 
-  const migrations = [
-    "ALTER TABLE complaints ADD COLUMN assigned_org TEXT",
-    "ALTER TABLE complaints ADD COLUMN assigned_role TEXT",
-    "ALTER TABLE complaints ADD COLUMN progress_notes TEXT",
-    "ALTER TABLE complaints ADD COLUMN authority_photos TEXT NOT NULL DEFAULT '[]'",
-    "ALTER TABLE complaints ADD COLUMN authority_resolved_at TEXT",
-    "ALTER TABLE complaints ADD COLUMN citizen_verification_status TEXT NOT NULL DEFAULT 'none'",
-    "ALTER TABLE complaints ADD COLUMN citizen_verification_photo TEXT",
-    "ALTER TABLE complaints ADD COLUMN citizen_dispute_note TEXT",
-    "ALTER TABLE complaints ADD COLUMN citizen_verified_at TEXT",
-    "ALTER TABLE complaints ADD COLUMN parent_complaint_id TEXT",
-    "ALTER TABLE complaints ADD COLUMN supporting_count INTEGER NOT NULL DEFAULT 1",
-    "ALTER TABLE complaints ADD COLUMN priority_score INTEGER NOT NULL DEFAULT 1",
-    "ALTER TABLE complaints ADD COLUMN ward TEXT",
-    "ALTER TABLE complaints ADD COLUMN deadline_at TEXT",
-    "ALTER TABLE complaints ADD COLUMN escalated_at TEXT",
-    "ALTER TABLE complaints ADD COLUMN evidence_outcome TEXT",
-    "ALTER TABLE complaints ADD COLUMN citizen_email TEXT",
-    "ALTER TABLE complaints ADD COLUMN assigned_org_id TEXT",
-    "ALTER TABLE complaints ADD COLUMN assigned_officer_id TEXT",
-    "ALTER TABLE complaints ADD COLUMN assigned_officer_name TEXT",
-    "ALTER TABLE complaints ADD COLUMN history TEXT NOT NULL DEFAULT '[]'",
-    "ALTER TABLE complaints ADD COLUMN priority_level TEXT NOT NULL DEFAULT 'Normal'",
-    "ALTER TABLE complaints ADD COLUMN priority_override_reason TEXT",
-    "ALTER TABLE complaints ADD COLUMN priority_overridden_by TEXT",
-    "ALTER TABLE complaints ADD COLUMN department_id TEXT",
-    "ALTER TABLE complaints ADD COLUMN department_name TEXT",
-    "ALTER TABLE complaints ADD COLUMN assigned_team TEXT",
-    "ALTER TABLE complaints ADD COLUMN expected_completion_at TEXT",
-    "ALTER TABLE complaints ADD COLUMN acknowledged_at TEXT",
-    "ALTER TABLE complaints ADD COLUMN escalation_level INTEGER NOT NULL DEFAULT 0",
-    "ALTER TABLE complaints ADD COLUMN current_authority_level TEXT DEFAULT 'Level 2 · Ward Officer'",
-    "ALTER TABLE complaints ADD COLUMN previous_authority TEXT",
-    "ALTER TABLE complaints ADD COLUMN escalation_reason TEXT",
-    "ALTER TABLE complaints ADD COLUMN next_action_required TEXT",
-    "ALTER TABLE complaints ADD COLUMN unique_citizen_count INTEGER NOT NULL DEFAULT 1",
-    "ALTER TABLE complaints ADD COLUMN cluster_id TEXT",
-    "ALTER TABLE complaints ADD COLUMN lat REAL",
-    "ALTER TABLE complaints ADD COLUMN lng REAL",
-    "ALTER TABLE complaints ADD COLUMN safety_risk INTEGER NOT NULL DEFAULT 0",
-    "ALTER TABLE complaints ADD COLUMN assignment_status TEXT NOT NULL DEFAULT 'unassigned'",
-    "ALTER TABLE complaints ADD COLUMN rejection_reason TEXT",
-    "ALTER TABLE escalations ADD COLUMN from_authority TEXT",
-    "ALTER TABLE escalations ADD COLUMN trigger_type TEXT DEFAULT 'sla_missed'",
-    "ALTER TABLE escalations ADD COLUMN next_action_required TEXT",
-    "ALTER TABLE escalations ADD COLUMN deadline_at TEXT",
-    "ALTER TABLE escalations ADD COLUMN requested_by TEXT",
-    "ALTER TABLE escalations ADD COLUMN escalated_to_user_id TEXT",
-    "ALTER TABLE escalations ADD COLUMN previous_officer_id TEXT",
-    "ALTER TABLE complaints ADD COLUMN escalated_to_user_id TEXT",
-    "ALTER TABLE complaints ADD COLUMN accepted_at TEXT",
-    "ALTER TABLE complaints ADD COLUMN first_progress_at TEXT",
-    "ALTER TABLE users ADD COLUMN supervisor_id TEXT",
-    "ALTER TABLE users ADD COLUMN team_id TEXT",
-    "ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1",
-    "ALTER TABLE users ADD COLUMN permissions TEXT",
-    "ALTER TABLE organisations ADD COLUMN parent_org_id TEXT",
-    "ALTER TABLE organisations ADD COLUMN jurisdiction TEXT",
-    "ALTER TABLE organisations ADD COLUMN supervisor_id TEXT",
-    "ALTER TABLE organisations ADD COLUMN active INTEGER NOT NULL DEFAULT 1",
-    "ALTER TABLE organisations ADD COLUMN delegated_categories TEXT",
-  ];
-  for (const sql of migrations) {
-    try {
-      db.exec(sql);
-    } catch {
-      // Column already exists
-    }
-  }
-
-  db.exec(`
     CREATE TABLE IF NOT EXISTS audit_logs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       actor TEXT NOT NULL,
@@ -655,6 +583,77 @@ function init(): SqliteDb {
       updated_at TEXT NOT NULL
     );
   `);
+
+  // Run additive column migrations AFTER all tables are guaranteed to exist
+  const migrations = [
+    "ALTER TABLE complaints ADD COLUMN assigned_org TEXT",
+    "ALTER TABLE complaints ADD COLUMN assigned_role TEXT",
+    "ALTER TABLE complaints ADD COLUMN progress_notes TEXT",
+    "ALTER TABLE complaints ADD COLUMN authority_photos TEXT NOT NULL DEFAULT '[]'",
+    "ALTER TABLE complaints ADD COLUMN authority_resolved_at TEXT",
+    "ALTER TABLE complaints ADD COLUMN citizen_verification_status TEXT NOT NULL DEFAULT 'none'",
+    "ALTER TABLE complaints ADD COLUMN citizen_verification_photo TEXT",
+    "ALTER TABLE complaints ADD COLUMN citizen_dispute_note TEXT",
+    "ALTER TABLE complaints ADD COLUMN citizen_verified_at TEXT",
+    "ALTER TABLE complaints ADD COLUMN parent_complaint_id TEXT",
+    "ALTER TABLE complaints ADD COLUMN supporting_count INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE complaints ADD COLUMN priority_score INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE complaints ADD COLUMN ward TEXT",
+    "ALTER TABLE complaints ADD COLUMN deadline_at TEXT",
+    "ALTER TABLE complaints ADD COLUMN escalated_at TEXT",
+    "ALTER TABLE complaints ADD COLUMN evidence_outcome TEXT",
+    "ALTER TABLE complaints ADD COLUMN citizen_email TEXT",
+    "ALTER TABLE complaints ADD COLUMN assigned_org_id TEXT",
+    "ALTER TABLE complaints ADD COLUMN assigned_officer_id TEXT",
+    "ALTER TABLE complaints ADD COLUMN assigned_officer_name TEXT",
+    "ALTER TABLE complaints ADD COLUMN history TEXT NOT NULL DEFAULT '[]'",
+    "ALTER TABLE complaints ADD COLUMN priority_level TEXT NOT NULL DEFAULT 'Normal'",
+    "ALTER TABLE complaints ADD COLUMN priority_override_reason TEXT",
+    "ALTER TABLE complaints ADD COLUMN priority_overridden_by TEXT",
+    "ALTER TABLE complaints ADD COLUMN department_id TEXT",
+    "ALTER TABLE complaints ADD COLUMN department_name TEXT",
+    "ALTER TABLE complaints ADD COLUMN assigned_team TEXT",
+    "ALTER TABLE complaints ADD COLUMN expected_completion_at TEXT",
+    "ALTER TABLE complaints ADD COLUMN acknowledged_at TEXT",
+    "ALTER TABLE complaints ADD COLUMN escalation_level INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE complaints ADD COLUMN current_authority_level TEXT DEFAULT 'Level 2 · Ward Officer'",
+    "ALTER TABLE complaints ADD COLUMN previous_authority TEXT",
+    "ALTER TABLE complaints ADD COLUMN escalation_reason TEXT",
+    "ALTER TABLE complaints ADD COLUMN next_action_required TEXT",
+    "ALTER TABLE complaints ADD COLUMN unique_citizen_count INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE complaints ADD COLUMN cluster_id TEXT",
+    "ALTER TABLE complaints ADD COLUMN lat REAL",
+    "ALTER TABLE complaints ADD COLUMN lng REAL",
+    "ALTER TABLE complaints ADD COLUMN safety_risk INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE complaints ADD COLUMN assignment_status TEXT NOT NULL DEFAULT 'unassigned'",
+    "ALTER TABLE complaints ADD COLUMN rejection_reason TEXT",
+    "ALTER TABLE escalations ADD COLUMN from_authority TEXT",
+    "ALTER TABLE escalations ADD COLUMN trigger_type TEXT DEFAULT 'sla_missed'",
+    "ALTER TABLE escalations ADD COLUMN next_action_required TEXT",
+    "ALTER TABLE escalations ADD COLUMN deadline_at TEXT",
+    "ALTER TABLE escalations ADD COLUMN requested_by TEXT",
+    "ALTER TABLE escalations ADD COLUMN escalated_to_user_id TEXT",
+    "ALTER TABLE escalations ADD COLUMN previous_officer_id TEXT",
+    "ALTER TABLE complaints ADD COLUMN escalated_to_user_id TEXT",
+    "ALTER TABLE complaints ADD COLUMN accepted_at TEXT",
+    "ALTER TABLE complaints ADD COLUMN first_progress_at TEXT",
+    "ALTER TABLE users ADD COLUMN supervisor_id TEXT",
+    "ALTER TABLE users ADD COLUMN team_id TEXT",
+    "ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE users ADD COLUMN permissions TEXT",
+    "ALTER TABLE organisations ADD COLUMN parent_org_id TEXT",
+    "ALTER TABLE organisations ADD COLUMN jurisdiction TEXT",
+    "ALTER TABLE organisations ADD COLUMN supervisor_id TEXT",
+    "ALTER TABLE organisations ADD COLUMN active INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE organisations ADD COLUMN delegated_categories TEXT",
+  ];
+  for (const sql of migrations) {
+    try {
+      db.exec(sql);
+    } catch {
+      // Column already exists
+    }
+  }
 
   seed(db);
   seedAuth(db);
