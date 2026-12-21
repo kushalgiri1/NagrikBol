@@ -2,8 +2,36 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { CameraIcon, CheckIcon } from "@/components/Icons";
 import { formatDateTime } from "@/lib/labels";
 import { PRIORITY_LEVELS, type ComplaintAssignment, type Department, type EscalationRecord, type PriorityLevel } from "@/lib/types";
+
+function compressCompletionPhoto(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read file"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Invalid image"));
+      img.onload = () => {
+        const max = 1024;
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Canvas unavailable"));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.72));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export function AuthorityActionPanel({
   complaintId,
@@ -66,6 +94,9 @@ export function AuthorityActionPanel({
 
   const [overrideLevel, setOverrideLevel] = useState<PriorityLevel>(currentPriority);
   const [overrideReason, setOverrideReason] = useState("");
+  const [progressNote, setProgressNote] = useState("");
+  const [completionNote, setCompletionNote] = useState("");
+  const [completionPhotos, setCompletionPhotos] = useState<string[]>([]);
 
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -330,6 +361,118 @@ export function AuthorityActionPanel({
 
         {msg && <p className="mt-3 text-xs font-medium text-emerald-700">{msg}</p>}
         {err && <p className="mt-3 text-xs font-medium text-rose-700">{err}</p>}
+      </div>
+
+      {/* Step 2 & 3: Progress Update & Complete Task */}
+      <div className="card p-5 space-y-4">
+        <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-faint">
+          Work Progress &amp; Completion
+        </h2>
+
+        <div>
+          <label className="text-xs font-semibold text-ink-soft">
+            Field Progress Note
+            <input
+              type="text"
+              value={progressNote}
+              onChange={(e) => setProgressNote(e.target.value)}
+              placeholder="e.g., Crew arrived on site, patching started"
+              className="mt-1 w-full rounded-xl border border-hairline bg-paper px-3 py-2 text-sm text-ink"
+            />
+          </label>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void postPatch(
+                {
+                  status: "in_progress",
+                  progress_notes: progressNote.trim() || "Field work in progress",
+                },
+                "Progress updated.",
+              )
+            }
+            className="btn-secondary mt-2 px-4 py-2 text-xs"
+          >
+            Update Progress (In Progress)
+          </button>
+        </div>
+
+        <div className="border-t border-hairline pt-4">
+          <label className="text-xs font-semibold text-ink-soft">
+            Completion Summary (required to mark complete)
+            <textarea
+              rows={2}
+              value={completionNote}
+              onChange={(e) => setCompletionNote(e.target.value)}
+              placeholder="Explain what work was completed..."
+              className="mt-1 w-full rounded-xl border border-hairline bg-paper px-3 py-2 text-sm text-ink"
+            />
+          </label>
+
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-hairline bg-cream px-3 py-1.5 text-xs font-semibold text-navy hover:border-teal">
+              <CameraIcon className="h-3.5 w-3.5 text-teal" />
+              <span>Add completion photo ({completionPhotos.length}/3)</span>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                className="sr-only"
+                onChange={async (e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  e.target.value = "";
+                  if (files.length === 0) return;
+                  try {
+                    const encoded = await Promise.all(
+                      files.slice(0, 3 - completionPhotos.length).map(compressCompletionPhoto),
+                    );
+                    setCompletionPhotos((prev) => [...prev, ...encoded]);
+                  } catch {
+                    setErr("Could not read one of the photos.");
+                  }
+                }}
+              />
+            </label>
+          </div>
+
+          {completionPhotos.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {completionPhotos.map((src, i) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  key={i}
+                  src={src}
+                  alt={`Completion ${i + 1}`}
+                  className="h-16 w-16 rounded-lg border border-hairline object-cover"
+                />
+              ))}
+            </div>
+          )}
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (completionNote.trim().length < 5) {
+                setErr("Please enter a short completion note (at least 5 characters) before marking complete.");
+                return;
+              }
+              void postPatch(
+                {
+                  status: "awaiting_verification",
+                  note: completionNote.trim(),
+                  authority_photos: completionPhotos,
+                },
+                "Marked complete! Citizen has been notified to verify the work.",
+              );
+            }}
+            className="btn-primary mt-3 px-4 py-2.5 text-xs"
+          >
+            <CheckIcon className="h-4 w-4" />
+            <span>Mark Complete &amp; Ask Citizen to Verify</span>
+          </button>
+        </div>
       </div>
 
       {canOverride && (

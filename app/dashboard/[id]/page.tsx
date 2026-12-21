@@ -61,7 +61,31 @@ export default async function CitizenComplaintPage({
   const citizenId = resolveCitizenIdFromCookies(cookieStore);
   const complaint = getComplaint(id);
 
-  if (!complaint || !citizenId || !isCitizen(complaint.citizen_id, citizenId)) notFound();
+  if (!complaint || !citizenId || !isCitizen(complaint.citizen_id, citizenId)) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-16 text-center">
+        <div className="card p-8">
+          <h1 className="font-display text-2xl font-bold text-navy">
+            Complaint not found in your account
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+            We could not find complaint <span className="font-mono font-semibold">{id}</span> for
+            your current browser session. Make sure you are using the same browser or account where
+            you reported it.
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Link href="/dashboard" className="btn-secondary px-5 py-2.5 text-sm">
+              <ArrowLeftIcon className="h-4 w-4" />
+              <span>Back to My Complaints</span>
+            </Link>
+            <Link href="/report" className="btn-primary px-5 py-2.5 text-sm">
+              <span>Report a problem</span>
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const escalations = listEscalationsFull(id);
   const assignments = listAssignments(id);

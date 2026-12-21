@@ -981,6 +981,16 @@ export function createComplaint(citizenId: string, input: ComplaintInput): Compl
     message: `Complaint ${id} submitted (${input.category} at ${input.location}).`,
   });
 
+  // Notify authority intake queue so new complaints appear in Authority Notifications
+  for (const authTarget of ["admin", "supervisor", "Municipal Administration — Demo", "auth-ward-vashi"]) {
+    addNotification({
+      recipientId: authTarget,
+      complaintId: id,
+      eventType: "new_complaint",
+      message: `New complaint ${id}: ${input.category} at ${input.location} (${priorityCalc.level} priority).`,
+    });
+  }
+
   const created = getComplaint(id);
   if (!created) throw new Error("Complaint could not be saved");
   return created;
@@ -1096,6 +1106,22 @@ export function updateAuthorityAction(
       now,
       id,
     );
+
+  if (input.status === "awaiting_verification") {
+    addNotification({
+      recipientId: existing.citizen_id,
+      complaintId: id,
+      eventType: "verification_requested",
+      message: `Work marked complete for ${id}. Please check and verify whether the problem is fixed.`,
+    });
+  } else if (input.status !== existing.status) {
+    addNotification({
+      recipientId: existing.citizen_id,
+      complaintId: id,
+      eventType: "status_updated",
+      message: `Update on ${id}: status is now ${input.status.replace(/_/g, " ")}.${nextProgress ? ` ${nextProgress}` : ""}`,
+    });
+  }
 
   return getComplaint(id);
 }

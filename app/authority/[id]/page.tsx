@@ -3,7 +3,6 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { AuthorityActionPanel } from "@/components/AuthorityActionPanel";
-import { AuthorityUpdateForm } from "@/components/AuthorityUpdateForm";
 import { AccountabilityPanel } from "@/components/AccountabilityPanel";
 import { analyzeAccountability } from "@/lib/accountability";
 import {
@@ -286,16 +285,6 @@ export default async function AuthorityDetailPage({
         </div>
 
         <div className="space-y-4">
-          <AuthorityUpdateForm
-            complaintId={complaint.id}
-            initialStatus={complaint.status}
-            initialNote={complaint.resolution_note ?? ""}
-            initialProgressNotes={complaint.progress_notes ?? ""}
-            initialAssignedOrg={complaint.assigned_org ?? ""}
-            initialAssignedRole={complaint.assigned_role}
-            initialPhotos={complaint.authority_photos}
-          />
-
           <section className="card p-5">
             <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-faint">
               Citizen sees

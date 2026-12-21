@@ -222,14 +222,11 @@ export function AuthorityDashboard() {
     sessionInfo?.role === "admin";
 
   const sidebarItems: Array<{ key: SidebarSection; label: string; show: boolean }> = [
-    { key: "overview", label: "Overview", show: true },
+    { key: "overview", label: "Complaints", show: true },
     { key: "tasks", label: `My Tasks (${myTasks.length})`, show: true },
-    { key: "complaints", label: "All Complaints", show: true },
-    { key: "clusters", label: "Complaint Clusters", show: true },
     { key: "escalations", label: `Escalations (${stats?.escalated ?? 0})`, show: true },
-    { key: "teams", label: "Departments & Teams", show: true },
-    { key: "hierarchy", label: "Hierarchy & NGOs", show: isAdmin },
-    { key: "settings", label: "Policy Settings", show: isAdmin },
+    { key: "teams", label: "Teams & Hierarchy", show: true },
+    { key: "settings", label: "Settings", show: isAdmin },
   ];
 
   // Root clusters (complaints with multiple unique citizens or safety risk)
@@ -248,12 +245,10 @@ export function AuthorityDashboard() {
   });
 
   const kpis = [
-    { label: "Total in scope", value: stats?.total ?? 0, tone: "text-navy" },
-    { label: "Pending review", value: stats?.pending ?? 0, tone: "text-[#8A5A10]" },
-    { label: "In progress", value: stats?.in_progress ?? 0, tone: "text-teal" },
-    { label: "Overdue", value: stats?.overdue ?? 0, tone: "text-[#B83A3A]" },
-    { label: "Escalated", value: stats?.escalated ?? 0, tone: "text-[#4C3592]" },
-    { label: "High / Urgent", value: stats?.urgent ?? 0, tone: "text-[#9C4E12]" },
+    { label: "Total", value: stats?.total ?? 0, tone: "text-navy" },
+    { label: "Pending", value: stats?.pending ?? 0, tone: "text-[#8A5A10]" },
+    { label: "In Progress", value: stats?.in_progress ?? 0, tone: "text-teal" },
+    { label: "Overdue / Escalated", value: (stats?.overdue ?? 0) + (stats?.escalated ?? 0), tone: "text-[#B83A3A]" },
   ];
 
   return (
@@ -320,7 +315,7 @@ export function AuthorityDashboard() {
 
         {/* KPI Strip on Overview */}
         {section === "overview" && (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {kpis.map((kpi) => (
               <div key={kpi.label} className="card p-4">
                 <p className="text-[0.68rem] font-semibold uppercase tracking-[0.08em] text-ink-soft">
@@ -658,6 +653,15 @@ export function AuthorityDashboard() {
                 </div>
               ))}
             </div>
+            {isAdmin && (
+              <div className="mt-6">
+                <AdminHierarchyPanel
+                  organisations={organisations}
+                  wards={wards}
+                  onCreated={() => void load("refresh")}
+                />
+              </div>
+            )}
           </div>
         )}
 
