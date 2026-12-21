@@ -225,4 +225,74 @@ test.describe("NagrikBol Complete Audit & E2E Suite", () => {
 
     await Promise.all([citizenCtx.close(), adminCtx.close(), areaCtx.close(), workerCtx.close(), otherCtx.close()]);
   });
+
+  test("5. Security, deactivation, role boundaries & route reliability", async ({ browser }) => {
+    const adminCtx = await browser.newContext();
+    const workerCtx = await browser.newContext();
+    const adminPage = await adminCtx.newPage();
+    const workerPage = await workerCtx.newPage();
+
+    const { consoleErrors, failedRequests } = attachErrorListeners(adminPage);
+
+    // Direct navigation to key routes works with 0 console/500 errors
+    for (const route of ["/help", "/public", "/demo", "/authority/login"]) {
+      const res = await adminPage.goto(route);
+      expect(res?.status()).toBe(200);
+    }
+
+    await adminPage.request.post("/api/auth/login", {
+      data: { role: "admin", userId: "auth-sysadmin-1", portal: "authority" },
+    });
+    await workerPage.request.post("/api/auth/login", {
+      data: { role: "field_worker", userId: "auth-field-1", portal: "authority" },
+    });
+
+    // Field worker cannot manage hierarchy (403)
+    const workerAdminAttempt = await workerPage.request.post("/api/admin/hierarchy", {
+      data: { kind: "ward", name: "Unauthorized Ward", zone: "Zone X" },
+    });
+    expect(workerAdminAttempt.status()).toBe(403);
+
+    // Admin creates a test officer and deactivates them
+    const createRes = await adminPage.request.post("/api/admin/hierarchy", {
+      data: {
+        kind: "staff",
+        full_name: "Temp Inactive Officer",
+        email: `inactive.${Date.now()}@nagrikbol.test`,
+        role: "area_officer",
+        org_id: "ORG-LOCAL-VASHINAKA",
+        organisation_name: "Vashi Naka Area Office (Demo)",
+        assigned_ward: "Vashi Naka",
+      },
+    });
+    expect(createRes.status()).toBe(201);
+    const createdOfficerId = (await createRes.json()).created.id;
+
+    const deactRes = await adminPage.request.patch("/api/admin/hierarchy", {
+      data: { user_id: createdOfficerId, active: false },
+    });
+    expect(deactRes.status()).toBe(200);
+
+    // Assigning to inactive officer must fail with 400
+    const sub = await adminPage.request.post("/api/complaints", {
+      data: {
+        language: "en",
+        category: "water",
+        description: "Test pipe leak for inactive officer check.",
+        location: "Vashi Naka",
+        duration: "1 day",
+        urgency: "medium",
+      },
+    });
+    const testCid = (await sub.json()).complaint.id;
+    const assignInactive = await adminPage.request.patch(`/api/authority/complaints/${testCid}`, {
+      data: { action: "assign", team_or_officer_id: createdOfficerId },
+    });
+    expect(assignInactive.status()).toBe(400);
+
+    expect(consoleErrors).toEqual([]);
+    expect(failedRequests).toEqual([]);
+
+    await Promise.all([adminCtx.close(), workerCtx.close()]);
+  });
 });

@@ -215,17 +215,27 @@ export async function PATCH(
     let resolvedOfficerOrgName: string | null = null;
     if (teamOrOfficerId) {
       const targetUser = getUserById(teamOrOfficerId);
-      if (targetUser) {
-        if ((session.role === "ngo" || session.role === "ngo_member") && targetUser.org_id !== session.orgId) {
-          return NextResponse.json(
-            { error: "NGOs can only assign work to members of their own NGO." },
-            { status: 403 },
-          );
-        }
-        resolvedOfficerName = targetUser.full_name;
-        resolvedOfficerOrgId = targetUser.org_id;
-        resolvedOfficerOrgName = targetUser.organisation_name;
+      if (!targetUser) {
+        return NextResponse.json(
+          { error: "Selected officer does not exist." },
+          { status: 404 },
+        );
       }
+      if ((targetUser.active ?? 1) === 0) {
+        return NextResponse.json(
+          { error: "Cannot assign work to an inactive officer account." },
+          { status: 400 },
+        );
+      }
+      if ((session.role === "ngo" || session.role === "ngo_member") && targetUser.org_id !== session.orgId) {
+        return NextResponse.json(
+          { error: "NGOs can only assign work to members of their own NGO." },
+          { status: 403 },
+        );
+      }
+      resolvedOfficerName = targetUser.full_name;
+      resolvedOfficerOrgId = targetUser.org_id;
+      resolvedOfficerOrgName = targetUser.organisation_name;
     }
 
     // NGOs can only accept, reject, or assign to their own NGO field workers — never transfer to municipal or other orgs

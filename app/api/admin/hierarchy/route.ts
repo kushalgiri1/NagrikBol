@@ -15,6 +15,7 @@ import {
   listWards,
   recordAuditLog,
   resetDemoData,
+  setUserActive,
 } from "@/lib/db";
 import {
   canManagePolicy,
@@ -250,4 +251,47 @@ export async function POST(request: NextRequest) {
   }
 
   return NextResponse.json({ error: "Unsupported hierarchy action." }, { status: 400 });
+}
+
+export async function PATCH(request: NextRequest) {
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json({ error: "Cross-origin request blocked." }, { status: 403 });
+  }
+  const store = await cookies();
+  const session = resolveAuthoritySessionFromCookies(store, isSessionActive);
+  if (!session) {
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
+  if (!canManagePolicy(session.role)) {
+    return NextResponse.json(
+      { error: "Forbidden: only Municipal Administrators can modify staff status." },
+      { status: 403 },
+    );
+  }
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+  }
+  const p = (body ?? {}) as Record<string, unknown>;
+  const userId = typeof p.user_id === "string" ? p.user_id.trim() : "";
+  const active = typeof p.active === "boolean" ? p.active : null;
+  if (!userId || active === null) {
+    return NextResponse.json({ error: "user_id and active (boolean) are required." }, { status: 400 });
+  }
+  const updated = setUserActive(userId, active);
+  if (!updated) {
+    return NextResponse.json({ error: "Staff user not found." }, { status: 404 });
+  }
+  recordAuditLog({
+    actor: session.name,
+    role: session.role,
+    action: active ? "activate_staff" : "deactivate_staff",
+    targetId: userId,
+    details: `${updated.full_name} (${active ? "active" : "inactive"})`,
+  });
+  return NextResponse.json({
+    user: { id: updated.id, full_name: updated.full_name, active: updated.active ?? 1 },
+  });
 }

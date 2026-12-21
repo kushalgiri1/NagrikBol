@@ -1617,8 +1617,20 @@ export interface UserRecord {
   assigned_ward: string | null;
   preferred_language: string;
   email_verified: number;
+  active?: number;
+  supervisor_id?: string | null;
+  team_id?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export function setUserActive(userId: string, active: boolean): UserRecord | null {
+  const existing = getUserById(userId);
+  if (!existing) return null;
+  getDb()
+    .prepare("UPDATE users SET active = ?, updated_at = ? WHERE id = ?")
+    .run(active ? 1 : 0, new Date().toISOString(), userId);
+  return getUserById(userId);
 }
 
 export function getUserByEmail(email: string): UserRecord | null {
