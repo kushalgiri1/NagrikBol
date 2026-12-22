@@ -6,15 +6,19 @@ import {
   listComplaints,
   recordAuditLog,
   saveUploadToDb,
+  upsertSyncedComplaint,
 } from "@/lib/db";
 import { findDuplicateCandidates } from "@/lib/duplicates";
 import { sendComplaintLifecycleEmail } from "@/lib/email";
 import {
   CITIZEN_COOKIE,
+  CITIZEN_SYNC_COOKIE,
   isHttpsRequest,
   resolveCitizenIdFromCookies,
   saveUploadedImage,
   signCitizenId,
+  signCitizenSyncCookie,
+  verifyCitizenSyncCookie,
   verifySameOrigin,
 } from "@/lib/security";
 import {
@@ -40,6 +44,10 @@ export async function GET() {
   const citizenId = resolveCitizenIdFromCookies(store);
   if (!citizenId) {
     return NextResponse.json({ complaints: [] }, { headers: { "Cache-Control": "no-store" } });
+  }
+  const synced = verifyCitizenSyncCookie(store.get(CITIZEN_SYNC_COOKIE)?.value);
+  for (const item of synced) {
+    upsertSyncedComplaint(item, citizenId);
   }
   return NextResponse.json(
     { complaints: listComplaints({ citizenId }) },
@@ -176,14 +184,45 @@ export async function POST(request: NextRequest) {
     { complaint, duplicateCandidates, emailDelivery },
     { status: 201 },
   );
+  const secure = isHttpsRequest(request);
   if (isNewCitizen) {
     response.cookies.set(CITIZEN_COOKIE, signCitizenId(citizenId), {
       httpOnly: true,
       sameSite: "lax",
-      secure: isHttpsRequest(request),
+      secure,
       path: "/",
       maxAge: 60 * 60 * 24 * 365,
     });
   }
+  const priorSynced = verifyCitizenSyncCookie(cookieStore.get(CITIZEN_SYNC_COOKIE)?.value).filter(
+    (item) => item.citizen_id === citizenId && item.id !== complaint.id,
+  );
+  const nextSynced = [
+    {
+      id: complaint.id,
+      citizen_id: complaint.citizen_id,
+      language: complaint.language,
+      category: complaint.category,
+      description: complaint.description,
+      location: complaint.location,
+      duration: complaint.duration,
+      urgency: complaint.urgency,
+      status: complaint.status,
+      resolution_note: complaint.resolution_note,
+      assigned_org: complaint.assigned_org,
+      assigned_team: complaint.assigned_team ?? null,
+      department_name: complaint.department_name ?? null,
+      created_at: complaint.created_at,
+      updated_at: complaint.updated_at,
+    },
+    ...priorSynced,
+  ];
+  response.cookies.set(CITIZEN_SYNC_COOKIE, signCitizenSyncCookie(nextSynced), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure,
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
   return response;
 }

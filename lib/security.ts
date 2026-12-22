@@ -24,6 +24,7 @@ export const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
 
 export const SESSION_COOKIE = "nb_session";
 export const CITIZEN_COOKIE = "nb_citizen";
+export const CITIZEN_SYNC_COOKIE = "nb_citizen_sync";
 export const SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
 
 export type AuthRole =
@@ -137,6 +138,56 @@ export function verifyCitizenToken(token: string | undefined): string | null {
   if (!citizenId || citizenId.length > 80) return null;
   const expected = hmacSign(`citizen:${citizenId}`);
   return timingSafeEqualStr(sig, expected) ? citizenId : null;
+}
+
+export interface SyncedComplaintSnapshot {
+  id: string;
+  citizen_id: string;
+  language: string;
+  category: string;
+  description: string;
+  location: string;
+  duration: string;
+  urgency: string;
+  status: string;
+  resolution_note: string | null;
+  assigned_org: string | null;
+  assigned_team: string | null;
+  department_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export function signCitizenSyncCookie(items: SyncedComplaintSnapshot[]): string {
+  const trimmed = items.slice(0, 6).map((c) => ({
+    ...c,
+    description: c.description.slice(0, 200),
+    location: c.location.slice(0, 120),
+    resolution_note: c.resolution_note ? c.resolution_note.slice(0, 140) : null,
+  }));
+  let encoded = Buffer.from(JSON.stringify(trimmed), "utf8").toString("base64url");
+  while (encoded.length > 3400 && trimmed.length > 1) {
+    trimmed.pop();
+    encoded = Buffer.from(JSON.stringify(trimmed), "utf8").toString("base64url");
+  }
+  const sig = hmacSign(`csync:${encoded}`);
+  return `${encoded}.${sig}`;
+}
+
+export function verifyCitizenSyncCookie(token: string | undefined): SyncedComplaintSnapshot[] {
+  if (!token) return [];
+  const idx = token.lastIndexOf(".");
+  if (idx <= 0) return [];
+  const encoded = token.slice(0, idx);
+  const sig = token.slice(idx + 1);
+  const expected = hmacSign(`csync:${encoded}`);
+  if (!timingSafeEqualStr(sig, expected)) return [];
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+    return Array.isArray(parsed) ? (parsed as SyncedComplaintSnapshot[]) : [];
+  } catch {
+    return [];
+  }
 }
 
 export function createSessionToken(payload: Omit<SessionPayload, "exp" | "nonce">): string {

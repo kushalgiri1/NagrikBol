@@ -825,6 +825,54 @@ export function getComplaint(id: string): Complaint | null {
   return row ? toComplaint(row) : null;
 }
 
+export function upsertSyncedComplaint(
+  snap: {
+    id: string;
+    citizen_id: string;
+    language: string;
+    category: string;
+    description: string;
+    location: string;
+    duration: string;
+    urgency: string;
+    status: string;
+    resolution_note: string | null;
+    assigned_org: string | null;
+    assigned_team: string | null;
+    department_name: string | null;
+    created_at: string;
+    updated_at: string;
+  },
+  expectedCitizenId: string,
+): void {
+  if (!snap.id || snap.citizen_id !== expectedCitizenId) return;
+  const existing = getComplaint(snap.id);
+  if (existing) return;
+  getDb()
+    .prepare(
+      `INSERT OR IGNORE INTO complaints
+        (id, citizen_id, language, category, description, location, duration, urgency, status, resolution_note, assigned_org, assigned_team, department_name, photos, history, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', ?, ?)`,
+    )
+    .run(
+      snap.id,
+      snap.citizen_id,
+      snap.language,
+      snap.category,
+      snap.description,
+      snap.location,
+      snap.duration,
+      snap.urgency,
+      snap.status || "pending",
+      snap.resolution_note,
+      snap.assigned_org,
+      snap.assigned_team,
+      snap.department_name,
+      snap.created_at,
+      snap.updated_at,
+    );
+}
+
 export function createComplaint(citizenId: string, input: ComplaintInput): Complaint {
   const nowDate = new Date();
   const now = nowDate.toISOString();

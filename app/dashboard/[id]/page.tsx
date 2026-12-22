@@ -16,11 +16,15 @@ import { CitizenVerificationPanel } from "@/components/CitizenVerificationPanel"
 import { ReadAloudButton } from "@/components/ReadAloudButton";
 import { SocialSharePanel } from "@/components/SocialSharePanel";
 import { isCitizen } from "@/lib/citizen";
-import { getComplaint, listAssignments, listEscalationsFull } from "@/lib/db";
+import { getComplaint, listAssignments, listEscalationsFull, upsertSyncedComplaint } from "@/lib/db";
 import { runEscalationCheck } from "@/lib/escalation";
 import { CITIZEN_STATUS_SIMPLE } from "@/lib/i18n";
 import { CATEGORY_LABELS, formatDateTime, LANGUAGE_LABELS } from "@/lib/labels";
-import { resolveCitizenIdFromCookies } from "@/lib/security";
+import {
+  CITIZEN_SYNC_COOKIE,
+  resolveCitizenIdFromCookies,
+  verifyCitizenSyncCookie,
+} from "@/lib/security";
 
 export const metadata: Metadata = {
   title: "Complaint detail · NagrikBol",
@@ -59,6 +63,12 @@ export default async function CitizenComplaintPage({
   const { id } = await params;
   const cookieStore = await cookies();
   const citizenId = resolveCitizenIdFromCookies(cookieStore);
+  if (citizenId) {
+    const synced = verifyCitizenSyncCookie(cookieStore.get(CITIZEN_SYNC_COOKIE)?.value);
+    for (const item of synced) {
+      upsertSyncedComplaint(item, citizenId);
+    }
+  }
   const complaint = getComplaint(id);
 
   if (!complaint || !citizenId || !isCitizen(complaint.citizen_id, citizenId)) {

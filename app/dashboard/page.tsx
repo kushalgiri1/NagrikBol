@@ -4,10 +4,14 @@ import { cookies } from "next/headers";
 import { ArrowRightIcon, MicIcon, ShieldIcon } from "@/components/Icons";
 import { CitizenDashboardClient } from "@/components/CitizenDashboardClient";
 import { NotificationBell } from "@/components/NotificationBell";
-import { listComplaints } from "@/lib/db";
+import { listComplaints, upsertSyncedComplaint } from "@/lib/db";
 import { runEscalationCheck } from "@/lib/escalation";
 import { CATEGORY_LABELS } from "@/lib/labels";
-import { resolveCitizenIdFromCookies } from "@/lib/security";
+import {
+  CITIZEN_SYNC_COOKIE,
+  resolveCitizenIdFromCookies,
+  verifyCitizenSyncCookie,
+} from "@/lib/security";
 import type { Complaint } from "@/lib/types";
 
 export const metadata: Metadata = {
@@ -23,7 +27,13 @@ export default async function CitizenDashboardPage() {
     runEscalationCheck();
     const cookieStore = await cookies();
     citizenId = resolveCitizenIdFromCookies(cookieStore);
-    complaints = citizenId ? listComplaints({ citizenId }) : [];
+    if (citizenId) {
+      const synced = verifyCitizenSyncCookie(cookieStore.get(CITIZEN_SYNC_COOKIE)?.value);
+      for (const item of synced) {
+        upsertSyncedComplaint(item, citizenId);
+      }
+      complaints = listComplaints({ citizenId });
+    }
   } catch {
     complaints = [];
   }

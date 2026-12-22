@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRightIcon,
   BuildingIcon,
@@ -51,12 +51,32 @@ const EMPTY_COPY: Record<
   },
 };
 
-export function CitizenDashboardClient({ complaints }: { complaints: Complaint[] }) {
+export function CitizenDashboardClient({ complaints: initialComplaints }: { complaints: Complaint[] }) {
   const router = useRouter();
   const { lang } = useLanguage();
+  const [complaints, setComplaints] = useState<Complaint[]>(initialComplaints);
   const [tab, setTab] = useState<TabKey>("all");
   const [query, setQuery] = useState("");
   const [refInput, setRefInput] = useState("");
+
+  useEffect(() => {
+    setComplaints(initialComplaints);
+  }, [initialComplaints]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/complaints", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { complaints?: Complaint[] } | null) => {
+        if (active && Array.isArray(data?.complaints)) {
+          setComplaints(data.complaints);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const empty = EMPTY_COPY[lang];
 
