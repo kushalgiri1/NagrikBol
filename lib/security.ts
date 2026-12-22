@@ -77,25 +77,28 @@ function getSecret(): string {
   if (process.env.NAGRIKBOL_SESSION_SECRET && process.env.NAGRIKBOL_SESSION_SECRET.length >= 16) {
     return process.env.NAGRIKBOL_SESSION_SECRET;
   }
-  const candidates = [SECRET_FILE, path.join(os.tmpdir(), ".nagrikbol-session-secret")];
-  for (const filePath of candidates) {
-    try {
-      fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      if (fs.existsSync(filePath)) {
-        const existing = fs.readFileSync(filePath, "utf8").trim();
-        if (existing.length >= 32) return existing;
+  const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+  if (!isServerless) {
+    const candidates = [SECRET_FILE, path.join(os.tmpdir(), ".nagrikbol-session-secret")];
+    for (const filePath of candidates) {
+      try {
+        fs.mkdirSync(path.dirname(filePath), { recursive: true });
+        if (fs.existsSync(filePath)) {
+          const existing = fs.readFileSync(filePath, "utf8").trim();
+          if (existing.length >= 32) return existing;
+        }
+        const generated = crypto.randomBytes(32).toString("hex");
+        fs.writeFileSync(filePath, generated, { mode: 0o600 });
+        return generated;
+      } catch {
+        // Try next writable location
       }
-      const generated = crypto.randomBytes(32).toString("hex");
-      fs.writeFileSync(filePath, generated, { mode: 0o600 });
-      return generated;
-    } catch {
-      // Try next writable location
     }
   }
   if (!ephemeralSecret) {
-    if (process.env.NAGRIKBOL_DEMO_MODE !== "false") {
-      // In demo deployments without a writable filesystem or NAGRIKBOL_SESSION_SECRET,
-      // keep a consistent runtime secret across serverless routes so cookies verify.
+    if (process.env.NAGRIKBOL_DEMO_MODE !== "false" || isServerless) {
+      // On serverless deployments without NAGRIKBOL_SESSION_SECRET, derive a consistent
+      // deployment secret so cookies signed in one lambda verify in all other lambdas.
       const hostSeed =
         process.env.VERCEL_PROJECT_PRODUCTION_URL ||
         process.env.VERCEL_URL ||
