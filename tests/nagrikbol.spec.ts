@@ -129,6 +129,10 @@ test.describe("NagrikBol Complete Audit & E2E Suite", () => {
 
     // 1. Citizen submits complaint via UI (/report)
     await citizenPage.goto("/report?mode=text");
+    const writeTab = citizenPage.getByRole("button", { name: /^Write$/i });
+    if (await writeTab.isVisible().catch(() => false)) {
+      await writeTab.click();
+    }
     await citizenPage.getByPlaceholder(/school gate/i).waitFor({ state: "visible", timeout: 15_000 });
     await citizenPage.getByPlaceholder(/school gate/i).fill(
       "There is a huge pothole near Vashi Naka bus stop for 4 days, urgent safety hazard."
@@ -156,8 +160,8 @@ test.describe("NagrikBol Complete Audit & E2E Suite", () => {
     await expect(citizenPage.getByText(complaintId)).toBeVisible();
 
     // Click card -> detail page opens
-    await citizenPage.locator(`a[href="/dashboard/${complaintId}"]`).first().click();
-    await expect(citizenPage).toHaveURL(new RegExp(`/dashboard/${complaintId}`));
+    await citizenPage.getByText(complaintId).first().click();
+    await expect(citizenPage).toHaveURL(new RegExp(`/dashboard/${complaintId}`), { timeout: 15_000 });
     await expect(citizenPage.getByText(/Vashi Naka/i).first()).toBeVisible();
 
     // 3. Municipal Admin logs in, sees complaint, assigns to Vashi Naka Area Officer
@@ -294,5 +298,110 @@ test.describe("NagrikBol Complete Audit & E2E Suite", () => {
     expect(failedRequests).toEqual([]);
 
     await Promise.all([adminCtx.close(), workerCtx.close()]);
+  });
+
+  test("6. Idempotency, sequential complaints, network error, worker guard & workflow screenshots", async ({ browser }) => {
+    const citizenCtx = await browser.newContext();
+    const authCtx = await browser.newContext();
+    const citizenPage = await citizenCtx.newPage();
+    const authPage = await authCtx.newPage();
+
+    await citizenPage.addInitScript(() => window.localStorage.setItem("nb_lang", "en"));
+    await authPage.addInitScript(() => window.localStorage.setItem("nb_lang", "en"));
+
+    // 1. Idempotency check: same idempotency_key twice returns same complaint ID
+    const idempKey = `pw-idemp-${Date.now()}`;
+    const p1 = await citizenPage.request.post("/api/complaints", {
+      data: {
+        language: "en",
+        category: "garbage",
+        description: "Overflowing garbage bin near Sector 14.",
+        location: "Vashi Sector 14",
+        duration: "2 days",
+        urgency: "medium",
+        idempotency_key: idempKey,
+      },
+    });
+    const p2 = await citizenPage.request.post("/api/complaints", {
+      data: {
+        language: "en",
+        category: "garbage",
+        description: "Overflowing garbage bin near Sector 14.",
+        location: "Vashi Sector 14",
+        duration: "2 days",
+        urgency: "medium",
+        idempotency_key: idempKey,
+      },
+    });
+    const c1 = (await p1.json()).complaint.id;
+    const c2 = (await p2.json()).complaint.id;
+    expect(c1).toBe(c2);
+
+    // 2. Sequential 2nd complaint
+    const p3 = await citizenPage.request.post("/api/complaints", {
+      data: {
+        language: "en",
+        category: "streetlight",
+        description: "Streetlight off near Vashi Station.",
+        location: "Vashi Station Road",
+        duration: "5 days",
+        urgency: "high",
+      },
+    });
+    const c3 = (await p3.json()).complaint.id;
+    expect(c3).not.toBe(c1);
+
+    await citizenPage.goto("/dashboard");
+    await expect(citizenPage.getByText(c1)).toBeVisible();
+    await expect(citizenPage.getByText(c3)).toBeVisible();
+    await citizenPage.screenshot({
+      path: "C:/Users/mahim/.gemini/antigravity/brain/4eba969d-e630-4e3d-b6f1-c820eb826b06/citizen-dashboard.png",
+      fullPage: false,
+    });
+
+    // 3. Authority dashboard & detail screenshots + worker resolved guard
+    await authPage.request.post("/api/auth/login", {
+      data: { role: "admin", userId: "auth-sysadmin-1", portal: "authority" },
+    });
+    await authPage.goto("/authority/dashboard");
+    await expect(authPage.getByText(c1).first()).toBeVisible();
+    await authPage.screenshot({
+      path: "C:/Users/mahim/.gemini/antigravity/brain/4eba969d-e630-4e3d-b6f1-c820eb826b06/authority-dashboard.png",
+      fullPage: false,
+    });
+
+    await authPage.goto(`/authority/${c1}`);
+    await expect(authPage.getByText(c1).first()).toBeVisible();
+    await authPage.screenshot({
+      path: "C:/Users/mahim/.gemini/antigravity/brain/4eba969d-e630-4e3d-b6f1-c820eb826b06/authority-detail.png",
+      fullPage: false,
+    });
+
+    // Field worker cannot mark status directly as "resolved" (403)
+    const workerCtx = await browser.newContext();
+    const workerPage = await workerCtx.newPage();
+    await workerPage.request.post("/api/auth/login", {
+      data: { role: "field_worker", userId: "auth-field-1", portal: "authority" },
+    });
+    await authPage.request.patch(`/api/authority/complaints/${c1}`, {
+      data: { action: "assign", team_or_officer_id: "auth-field-1" },
+    });
+    const workerResolve = await workerPage.request.patch(`/api/authority/complaints/${c1}`, {
+      data: { status: "resolved", note: "Attempt direct resolve" },
+    });
+    expect(workerResolve.status()).toBe(403);
+
+    // Authority marks complete -> citizen verification screenshot
+    await authPage.request.patch(`/api/authority/complaints/${c1}`, {
+      data: { status: "awaiting_verification", note: "Garbage cleared and sanitized." },
+    });
+    await citizenPage.goto(`/dashboard/${c1}`);
+    await expect(citizenPage.getByRole("heading", { name: /The team says the work is finished/i })).toBeVisible();
+    await citizenPage.screenshot({
+      path: "C:/Users/mahim/.gemini/antigravity/brain/4eba969d-e630-4e3d-b6f1-c820eb826b06/citizen-verification.png",
+      fullPage: false,
+    });
+
+    await Promise.all([citizenCtx.close(), authCtx.close(), workerCtx.close()]);
   });
 });

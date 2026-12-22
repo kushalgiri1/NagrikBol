@@ -251,4 +251,5 @@ export interface ComplaintInput {
   lng?: number | null;
   safety_risk?: boolean;
   ward?: string | null;
+  idempotency_key?: string | null;
 }

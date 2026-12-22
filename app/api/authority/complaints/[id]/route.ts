@@ -398,6 +398,15 @@ export async function PATCH(
   if (!status) {
     return NextResponse.json({ error: "A valid status is required." }, { status: 400 });
   }
+  if (
+    (session.role === "field_worker" || session.role === "ngo_member") &&
+    status === "resolved"
+  ) {
+    return NextResponse.json(
+      { error: "Field workers cannot mark complaints permanently resolved; submit completion evidence for verification." },
+      { status: 403 },
+    );
+  }
   const effectiveStatus: Status =
     status === "resolved" && existing.citizen_verification_status !== "verified"
       ? "awaiting_verification"

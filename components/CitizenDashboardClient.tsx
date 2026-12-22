@@ -288,13 +288,10 @@ export function CitizenDashboardClient({ complaints: initialComplaints }: { comp
                     lang={c.language}
                     label="Listen to update"
                   />
-                  <Link
-                    href={`/dashboard/${c.id}`}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-teal-soft px-3.5 py-2 text-xs font-semibold text-teal transition hover:bg-teal hover:text-white"
-                  >
+                  <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-teal-soft px-3.5 py-2 text-xs font-semibold text-teal transition group-hover:bg-teal group-hover:text-white">
                     <span>Open complaint</span>
                     <ArrowRightIcon className="h-3.5 w-3.5" />
-                  </Link>
+                  </span>
                 </div>
               </div>
             );

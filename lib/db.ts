@@ -646,6 +646,8 @@ function init(): SqliteDb {
     "ALTER TABLE organisations ADD COLUMN supervisor_id TEXT",
     "ALTER TABLE organisations ADD COLUMN active INTEGER NOT NULL DEFAULT 1",
     "ALTER TABLE organisations ADD COLUMN delegated_categories TEXT",
+    "ALTER TABLE complaints ADD COLUMN idempotency_key TEXT",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_complaints_idemp ON complaints(idempotency_key)",
   ];
   for (const sql of migrations) {
     try {
@@ -874,6 +876,15 @@ export function upsertSyncedComplaint(
 }
 
 export function createComplaint(citizenId: string, input: ComplaintInput): Complaint {
+  const idempKey = input.idempotency_key?.trim().slice(0, 80) || null;
+  if (idempKey) {
+    const existingByIdemp = getDb()
+      .prepare("SELECT * FROM complaints WHERE idempotency_key = ? AND citizen_id = ?")
+      .get(idempKey, citizenId) as Row | undefined;
+    if (existingByIdemp) {
+      return toComplaint(existingByIdemp);
+    }
+  }
   const nowDate = new Date();
   const now = nowDate.toISOString();
   const id = generateReferenceId();
@@ -933,8 +944,8 @@ export function createComplaint(citizenId: string, input: ComplaintInput): Compl
          status, resolution_note, photos, ward, priority_score, priority_level, safety_risk,
          department_id, department_name, current_authority_level, next_action_required,
          parent_complaint_id, cluster_id, unique_citizen_count, lat, lng,
-         deadline_at, citizen_email, history, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', NULL, ?, ?, ?, ?, ?, ?, ?, 'Level 2 · Ward Officer', 'Ward officer review & team assignment', ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
+         deadline_at, citizen_email, idempotency_key, history, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', NULL, ?, ?, ?, ?, ?, ?, ?, 'Level 2 · Ward Officer', 'Ward officer review & team assignment', ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -958,6 +969,7 @@ export function createComplaint(citizenId: string, input: ComplaintInput): Compl
       input.lng ?? null,
       deadlineAt,
       input.citizen_email ?? null,
+      idempKey,
       JSON.stringify(initialHistory),
       now,
       now,
@@ -1366,6 +1378,15 @@ export function addNotification(input: {
   eventType: string;
   message: string;
 }) {
+  const recentDup = getDb()
+    .prepare(
+      `SELECT id FROM notifications
+       WHERE recipient_id = ? AND complaint_id = ? AND event_type = ? AND message = ?
+       ORDER BY id DESC LIMIT 1`,
+    )
+    .get(input.recipientId, input.complaintId, input.eventType, input.message);
+  if (recentDup) return;
+
   getDb()
     .prepare(
       "INSERT INTO notifications (recipient_id, complaint_id, event_type, message, is_read, created_at) VALUES (?, ?, ?, ?, 0, ?)",

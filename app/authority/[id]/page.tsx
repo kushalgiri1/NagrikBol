@@ -54,7 +54,22 @@ export default async function AuthorityDetailPage({
 
   const { id } = await params;
   const complaint = getComplaint(id);
-  if (!complaint) notFound();
+  if (!complaint) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-16 text-center">
+        <div className="card p-8">
+          <h1 className="font-display text-2xl font-bold text-navy">Complaint not found</h1>
+          <p className="mt-2 text-sm text-ink-soft">
+            Complaint <span className="font-mono font-semibold">{id}</span> does not exist in this
+            database.
+          </p>
+          <Link href="/authority/dashboard" className="btn-primary mt-6 px-5 py-2.5 text-sm">
+            Back to Authority Dashboard
+          </Link>
+        </div>
+      </div>
+    );
+  }
   if (!canAccessComplaint(session, complaint)) {
     redirect("/authority/dashboard");
   }

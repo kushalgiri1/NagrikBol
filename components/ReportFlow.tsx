@@ -172,6 +172,11 @@ export function ReportFlow({
   const recognitionRef = useRef<Recognition | null>(null);
   const cmdRecognitionRef = useRef<Recognition | null>(null);
   const baseTextRef = useRef("");
+  const idempKeyRef = useRef<string>(
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+  );
 
   function speakText(phrase: string, language: Language = lang) {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
@@ -515,6 +520,7 @@ export function ReportFlow({
           urgency: extracted.urgency,
           photos: photos.map((photo) => photo.dataUrl),
           email: email.trim() || undefined,
+          idempotency_key: idempKeyRef.current,
         }),
       });
       const raw = await response.text();
@@ -587,6 +593,10 @@ export function ReportFlow({
     setEditing(null);
     setMode(srSupported ? "voice" : "text");
     setCopied(false);
+    idempKeyRef.current =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   }
 
   const stepIndex = stage === "speak" ? 0 : stage === "review" ? 1 : stage === "summary" ? 2 : 2;

@@ -154,6 +154,7 @@ export async function POST(request: NextRequest) {
     typeof payload.lng === "number" && Number.isFinite(payload.lng) ? payload.lng : null;
   const safetyRisk = payload.safety_risk === true;
   const ward = text(payload.ward, 80) || null;
+  const idempotencyKey = text(payload.idempotency_key, 80) || null;
 
   const complaint = createComplaint(citizenId, {
     language,
@@ -168,6 +169,7 @@ export async function POST(request: NextRequest) {
     lng,
     safety_risk: safetyRisk,
     ward,
+    idempotency_key: idempotencyKey,
   });
 
   const emailDelivery = await sendComplaintLifecycleEmail(complaint, "complaint_submitted");
