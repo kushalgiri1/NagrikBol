@@ -133,6 +133,13 @@ export function AuthorityActionPanel({
 
   return (
     <div className="space-y-4">
+      <div className="rounded-xl border border-teal/30 bg-teal-soft/50 px-4 py-3 text-xs text-navy">
+        <span className="font-bold">Workflow steps:</span>{" "}
+        <span>1. Assign to an officer/team</span> {"→ "}
+        <span>2. Click Accept Task &amp; Update Progress</span> {"→ "}
+        <span>3. Enter completion summary &amp; click Mark Complete &amp; Ask Citizen to Verify</span>
+      </div>
+
       <div className="card p-5">
         <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-faint">
           {isNgo ? "NGO Field Team Assignment" : "Department, Team & NGO Assignment"}
@@ -265,7 +272,7 @@ export function AuthorityActionPanel({
                     expected_completion_at: expectedDate ? new Date(expectedDate).toISOString() : undefined,
                     notes: notes.trim() || undefined,
                   },
-                  "Work assignment recorded and assignee notified.",
+                  "Work assignment recorded and assignee notified. Next: the assigned officer accepts the task, updates progress, and marks it complete.",
                 );
               }}
               className="pill bg-ink px-4 py-2 text-xs font-semibold text-cream transition hover:bg-[#16264f] disabled:opacity-50"
