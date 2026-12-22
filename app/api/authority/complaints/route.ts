@@ -11,12 +11,15 @@ import {
   listOrganisations,
   listTeams,
   listWards,
+  upsertSyncedComplaint,
 } from "@/lib/db";
 import { runEscalationCheck } from "@/lib/escalation";
 import {
   canAccessComplaint,
+  CITIZEN_SYNC_COOKIE,
   getAuthorityTierLabel,
   resolveAuthoritySessionFromCookies,
+  verifyCitizenSyncCookie,
 } from "@/lib/security";
 import {
   CATEGORIES,
@@ -36,6 +39,11 @@ export async function GET(request: NextRequest) {
       { error: "Authentication required for Authority Console." },
       { status: 401 },
     );
+  }
+
+  const synced = verifyCitizenSyncCookie(store.get(CITIZEN_SYNC_COOKIE)?.value);
+  for (const item of synced) {
+    upsertSyncedComplaint(item, null);
   }
 
   // Automatically evaluate expired deadlines and unacknowledged queues

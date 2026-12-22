@@ -1,8 +1,13 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { isSessionActive, listComplaints } from "@/lib/db";
+import { isSessionActive, listComplaints, upsertSyncedComplaint } from "@/lib/db";
 import { runEscalationCheck } from "@/lib/escalation";
-import { canAccessComplaint, resolveAuthoritySessionFromCookies } from "@/lib/security";
+import {
+  canAccessComplaint,
+  CITIZEN_SYNC_COOKIE,
+  resolveAuthoritySessionFromCookies,
+  verifyCitizenSyncCookie,
+} from "@/lib/security";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,6 +17,11 @@ export async function GET() {
   const session = resolveAuthoritySessionFromCookies(store, isSessionActive);
   if (!session) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
+
+  const synced = verifyCitizenSyncCookie(store.get(CITIZEN_SYNC_COOKIE)?.value);
+  for (const item of synced) {
+    upsertSyncedComplaint(item, null);
   }
 
   runEscalationCheck();

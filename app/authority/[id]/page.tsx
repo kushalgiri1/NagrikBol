@@ -7,7 +7,9 @@ import { AccountabilityPanel } from "@/components/AccountabilityPanel";
 import { analyzeAccountability } from "@/lib/accountability";
 import {
   canAccessComplaint,
+  CITIZEN_SYNC_COOKIE,
   resolveAuthoritySessionFromCookies,
+  verifyCitizenSyncCookie,
 } from "@/lib/security";
 import {
   ArrowLeftIcon,
@@ -26,6 +28,7 @@ import {
   listDepartments,
   listEscalationsFull,
   listOrganisations,
+  upsertSyncedComplaint,
 } from "@/lib/db";
 import {
   CATEGORY_LABELS,
@@ -50,6 +53,11 @@ export default async function AuthorityDetailPage({
   const session = resolveAuthoritySessionFromCookies(store, isSessionActive);
   if (!session) {
     redirect("/demo");
+  }
+
+  const synced = verifyCitizenSyncCookie(store.get(CITIZEN_SYNC_COOKIE)?.value);
+  for (const item of synced) {
+    upsertSyncedComplaint(item, null);
   }
 
   const { id } = await params;

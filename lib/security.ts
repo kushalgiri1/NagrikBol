@@ -154,11 +154,60 @@ export interface SyncedComplaintSnapshot {
   urgency: string;
   status: string;
   resolution_note: string | null;
+  progress_notes?: string | null;
+  citizen_verification_status?: string;
   assigned_org: string | null;
   assigned_team: string | null;
   department_name: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export function buildUpdatedSyncCookie(
+  existingCookieVal: string | undefined,
+  complaint: {
+    id: string;
+    citizen_id: string;
+    language: string;
+    category: string;
+    description: string;
+    location: string;
+    duration: string;
+    urgency: string;
+    status: string;
+    resolution_note: string | null;
+    progress_notes?: string | null;
+    citizen_verification_status?: string;
+    assigned_org: string | null;
+    assigned_team?: string | null;
+    department_name?: string | null;
+    created_at: string;
+    updated_at: string;
+  },
+): string {
+  const prior = verifyCitizenSyncCookie(existingCookieVal).filter(
+    (item) => item.id !== complaint.id,
+  );
+  const snap: SyncedComplaintSnapshot = {
+    id: complaint.id,
+    citizen_id: complaint.citizen_id,
+    language: complaint.language,
+    category: complaint.category,
+    description: complaint.description,
+    location: complaint.location,
+    duration: complaint.duration,
+    urgency: complaint.urgency,
+    status: complaint.status,
+    resolution_note: complaint.resolution_note,
+    progress_notes: complaint.progress_notes ?? null,
+    citizen_verification_status: complaint.citizen_verification_status ?? "none",
+    assigned_org: complaint.assigned_org,
+    assigned_team: complaint.assigned_team ?? null,
+    department_name: complaint.department_name ?? null,
+    created_at: complaint.created_at,
+    updated_at: complaint.updated_at,
+  };
+  return signCitizenSyncCookie([snap, ...prior]);
 }
 
 export function signCitizenSyncCookie(items: SyncedComplaintSnapshot[]): string {

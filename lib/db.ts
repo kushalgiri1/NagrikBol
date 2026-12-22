@@ -839,22 +839,55 @@ export function upsertSyncedComplaint(
     urgency: string;
     status: string;
     resolution_note: string | null;
+    progress_notes?: string | null;
+    citizen_verification_status?: string;
     assigned_org: string | null;
     assigned_team: string | null;
     department_name: string | null;
     created_at: string;
     updated_at: string;
   },
-  expectedCitizenId: string,
+  expectedCitizenId: string | null,
 ): void {
-  if (!snap.id || snap.citizen_id !== expectedCitizenId) return;
+  if (!snap.id) return;
+  if (expectedCitizenId && snap.citizen_id !== expectedCitizenId) return;
   const existing = getComplaint(snap.id);
-  if (existing) return;
+  if (existing) {
+    const snapMs = new Date(snap.updated_at).getTime();
+    const existMs = new Date(existing.updated_at).getTime();
+    if (!Number.isNaN(snapMs) && (Number.isNaN(existMs) || snapMs > existMs)) {
+      getDb()
+        .prepare(
+          `UPDATE complaints SET
+            status = ?,
+            resolution_note = ?,
+            progress_notes = COALESCE(?, progress_notes),
+            citizen_verification_status = COALESCE(?, citizen_verification_status),
+            assigned_org = COALESCE(?, assigned_org),
+            assigned_team = COALESCE(?, assigned_team),
+            department_name = COALESCE(?, department_name),
+            updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(
+          snap.status || existing.status,
+          snap.resolution_note,
+          snap.progress_notes ?? null,
+          snap.citizen_verification_status ?? null,
+          snap.assigned_org,
+          snap.assigned_team,
+          snap.department_name,
+          snap.updated_at,
+          snap.id,
+        );
+    }
+    return;
+  }
   getDb()
     .prepare(
       `INSERT OR IGNORE INTO complaints
-        (id, citizen_id, language, category, description, location, duration, urgency, status, resolution_note, assigned_org, assigned_team, department_name, photos, history, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', ?, ?)`,
+        (id, citizen_id, language, category, description, location, duration, urgency, status, resolution_note, progress_notes, citizen_verification_status, assigned_org, assigned_team, department_name, photos, history, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', ?, ?)`,
     )
     .run(
       snap.id,
@@ -867,6 +900,8 @@ export function upsertSyncedComplaint(
       snap.urgency,
       snap.status || "pending",
       snap.resolution_note,
+      snap.progress_notes ?? null,
+      snap.citizen_verification_status ?? "none",
       snap.assigned_org,
       snap.assigned_team,
       snap.department_name,

@@ -234,25 +234,39 @@ export function CitizenVerificationPanel({
           {doneMsg}
         </div>
       ) : !notFixedOpen ? (
-        <div className="mt-5 grid gap-3 sm:grid-cols-2">
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={() => void submitDecision("verified")}
-            className="btn-primary py-3.5 text-sm"
-          >
-            <CheckIcon className="h-5 w-5" />
-            <span>Yes, it is fixed</span>
-          </button>
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={() => setNotFixedOpen(true)}
-            className="flex items-center justify-center gap-2 rounded-lg border-2 border-[#B83A3A] bg-paper py-3.5 text-sm font-semibold text-[#B83A3A] transition hover:bg-[#FBEAEA]"
-          >
-            <CloseIcon className="h-5 w-5" />
-            <span>No, it is still not fixed</span>
-          </button>
+        <div className="mt-5 space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-hairline bg-paper px-3.5 py-2 text-xs font-semibold text-navy hover:border-teal">
+              <CameraIcon className="h-4 w-4 text-teal" />
+              <span>{photo ? "Change verification photo" : "Add verification photo (optional)"}</span>
+              <input type="file" accept="image/*" className="hidden" onChange={handleFile} />
+            </label>
+            {photo && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={photo} alt="Verification proof" className="h-12 w-12 rounded-lg border border-hairline object-cover" />
+            )}
+          </div>
+          {error && <p className="text-xs font-medium text-[#B83A3A]">{error}</p>}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => void submitDecision("verified")}
+              className="btn-primary py-3.5 text-sm"
+            >
+              <CheckIcon className="h-5 w-5" />
+              <span>Yes, it is fixed</span>
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setNotFixedOpen(true)}
+              className="flex items-center justify-center gap-2 rounded-lg border-2 border-[#B83A3A] bg-paper py-3.5 text-sm font-semibold text-[#B83A3A] transition hover:bg-[#FBEAEA]"
+            >
+              <CloseIcon className="h-5 w-5" />
+              <span>No, it is still not fixed</span>
+            </button>
+          </div>
         </div>
       ) : (
         <div className="mt-5 space-y-4 rounded-xl border border-hairline bg-paper p-4">

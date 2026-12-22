@@ -7,12 +7,16 @@ import {
   recordAuditLog,
   saveUploadToDb,
   submitCitizenVerification,
+  upsertSyncedComplaint,
 } from "@/lib/db";
 import { sendComplaintLifecycleEmail } from "@/lib/email";
 import { verifyComplaintEvidence } from "@/lib/evidence";
 import {
+  buildUpdatedSyncCookie,
+  CITIZEN_SYNC_COOKIE,
   resolveCitizenIdFromCookies,
   saveUploadedImage,
+  verifyCitizenSyncCookie,
   verifySameOrigin,
 } from "@/lib/security";
 
@@ -35,13 +39,22 @@ export async function POST(
   }
 
   const { id } = await context.params;
+  const cookieStore = await cookies();
+  const citizenId = resolveCitizenIdFromCookies(cookieStore);
+  if (citizenId) {
+    const syncRaw = cookieStore.get(CITIZEN_SYNC_COOKIE)?.value;
+    for (const item of verifyCitizenSyncCookie(syncRaw)) {
+      if (item.id === id) {
+        upsertSyncedComplaint(item, citizenId);
+      }
+    }
+  }
+
   const existing = getComplaint(id);
   if (!existing) {
     return NextResponse.json({ error: "Complaint not found." }, { status: 404 });
   }
 
-  const cookieStore = await cookies();
-  const citizenId = resolveCitizenIdFromCookies(cookieStore);
   if (!citizenId || existing.citizen_id !== citizenId) {
     return NextResponse.json(
       { error: "Not authorised to verify this complaint." },
@@ -139,5 +152,16 @@ export async function POST(
       )
     : null;
 
-  return NextResponse.json({ complaint: finalComplaint, evidence, emailDelivery });
+  const res = NextResponse.json({ complaint: finalComplaint, evidence, emailDelivery });
+  if (finalComplaint) {
+    const synced = buildUpdatedSyncCookie(cookieStore.get(CITIZEN_SYNC_COOKIE)?.value, finalComplaint);
+    res.cookies.set(CITIZEN_SYNC_COOKIE, synced, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 180,
+    });
+  }
+  return res;
 }

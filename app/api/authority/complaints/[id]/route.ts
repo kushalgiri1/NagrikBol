@@ -13,14 +13,19 @@ import {
   recordAuditLog,
   saveUploadToDb,
   updateAuthorityAction,
+  upsertSyncedComplaint,
 } from "@/lib/db";
 import { sendComplaintLifecycleEmail } from "@/lib/email";
 import {
+  buildUpdatedSyncCookie,
   canAccessComplaint,
   canEscalateToHigherAuthority,
   canOverridePriority,
+  CITIZEN_SYNC_COOKIE,
+  isHttpsRequest,
   resolveAuthoritySessionFromCookies,
   saveUploadedImage,
+  verifyCitizenSyncCookie,
   verifySameOrigin,
 } from "@/lib/security";
 import {
@@ -46,6 +51,10 @@ export async function GET(
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
   }
   const { id } = await context.params;
+  const synced = verifyCitizenSyncCookie(store.get(CITIZEN_SYNC_COOKIE)?.value);
+  for (const item of synced) {
+    upsertSyncedComplaint(item, null);
+  }
   const existing = getComplaint(id);
   if (!existing) {
     return NextResponse.json({ error: "Complaint not found." }, { status: 404 });
@@ -79,6 +88,10 @@ export async function PATCH(
   }
 
   const { id } = await context.params;
+  const synced = verifyCitizenSyncCookie(store.get(CITIZEN_SYNC_COOKIE)?.value);
+  for (const item of synced) {
+    upsertSyncedComplaint(item, null);
+  }
   const existing = getComplaint(id);
   if (!existing) {
     return NextResponse.json({ error: "Complaint not found." }, { status: 404 });
@@ -122,7 +135,16 @@ export async function PATCH(
     const updated = overrideComplaintPriority(id, level, reason, session.name, session.role);
     if (!updated) return NextResponse.json({ error: "Complaint not found." }, { status: 404 });
     const { citizen_id: _omitted, ...safeComplaint } = updated;
-    return NextResponse.json({ complaint: safeComplaint });
+    const res = NextResponse.json({ complaint: safeComplaint });
+    const synced = buildUpdatedSyncCookie(store.get(CITIZEN_SYNC_COOKIE)?.value, updated);
+    res.cookies.set(CITIZEN_SYNC_COOKIE, synced, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 180,
+    });
+    return res;
   }
 
   // 2. Escalation to higher authority
@@ -159,7 +181,16 @@ export async function PATCH(
       return NextResponse.json({ error: "Complaint not found." }, { status: 404 });
     }
     const { citizen_id: _omitted, ...safeComplaint } = res.complaint;
-    return NextResponse.json({ complaint: safeComplaint, escalated: res.escalated });
+    const response = NextResponse.json({ complaint: safeComplaint, escalated: res.escalated });
+    const synced = buildUpdatedSyncCookie(store.get(CITIZEN_SYNC_COOKIE)?.value, res.complaint);
+    response.cookies.set(CITIZEN_SYNC_COOKIE, synced, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 180,
+    });
+    return response;
   }
 
   // 3. Structured Assignment Actions (assign, reassign, transfer, accept, reject, info_requested)
@@ -307,10 +338,19 @@ export async function PATCH(
     });
 
     const { citizen_id: _omitted, ...safeComplaint } = updated;
-    return NextResponse.json({
+    const response = NextResponse.json({
       complaint: safeComplaint,
       assignments: listAssignments(id),
     });
+    const synced = buildUpdatedSyncCookie(store.get(CITIZEN_SYNC_COOKIE)?.value, updated);
+    response.cookies.set(CITIZEN_SYNC_COOKIE, synced, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 180,
+    });
+    return response;
   }
 
   // 4. Standard Status Update & Completion Evidence
@@ -469,5 +509,17 @@ export async function PATCH(
   );
 
   const { citizen_id: _omitted, ...safeComplaint } = updated;
-  return NextResponse.json({ complaint: safeComplaint, emailDelivery });
+  const response = NextResponse.json({ complaint: safeComplaint, emailDelivery });
+  response.cookies.set(
+    CITIZEN_SYNC_COOKIE,
+    buildUpdatedSyncCookie(store.get(CITIZEN_SYNC_COOKIE)?.value, updated),
+    {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: isHttpsRequest(request),
+      path: "/",
+      maxAge: 60 * 60 * 24 * 30,
+    },
+  );
+  return response;
 }
