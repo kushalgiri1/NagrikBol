@@ -340,14 +340,27 @@ export function canAccessComplaint(
     return complaint.assigned_org === session.organisation;
   }
 
-  // Ward / Area / Municipal officers see unassigned intake complaints + complaints assigned to their organisation/ward.
+  // Ward / Area / Municipal officers see unassigned intake complaints + complaints within their municipal hierarchy.
   if (!complaint.assigned_org && !complaint.assigned_org_id) {
     return true;
   }
 
+  const isSessionMunicipal = Boolean(
+    session.orgId &&
+      (session.orgId.startsWith("ORG-MUNI-") ||
+        session.orgId.startsWith("ORG-LOCAL-") ||
+        session.orgId.startsWith("ORG-OVERSIGHT-")),
+  );
+  const isComplaintMunicipal = Boolean(
+    complaint.assigned_org_id &&
+      (complaint.assigned_org_id.startsWith("ORG-MUNI-") ||
+        complaint.assigned_org_id.startsWith("ORG-LOCAL-")),
+  );
+
   const orgMatches =
     (complaint.assigned_org_id && session.orgId && complaint.assigned_org_id === session.orgId) ||
-    complaint.assigned_org === session.organisation;
+    complaint.assigned_org === session.organisation ||
+    (isSessionMunicipal && isComplaintMunicipal);
 
   return Boolean(orgMatches);
 }
@@ -448,11 +461,11 @@ export function resolveAuthoritySessionFromCookies(
   }
   if (process.env.NAGRIKBOL_DEMO_MODE !== "false") {
     return {
-      userId: "demo-municipal",
+      userId: "auth-ward-vashi",
       role: "municipal",
-      orgId: "ORG-MUNI-PUNE",
-      organisation: "Pune Municipal Works & Sanitation (Demo)",
-      name: "Municipal Officer",
+      orgId: "ORG-MUNI-VASHI",
+      organisation: "Municipal Administration — Demo",
+      name: "Vashi Ward Officer — Demo",
       exp: Date.now() + SESSION_TTL_MS,
       nonce: "demo-default",
     };
